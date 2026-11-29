@@ -400,7 +400,7 @@ void analysis_print_pad(const char *s, int cols)
 static void line(int indent, const char *label, const char *value)
 {
     printf("%*s", indent, "");
-    analysis_print_pad(label, 16);
+    analysis_print_pad(label, 18);
     printf(": %s\n", value);
 }
 
@@ -475,4 +475,291 @@ void analysis_print(const cve_t *c, int indent, size_t max_products)
             line(indent, "", buf);
         }
     }
+}
+
+/* ---------- target / attacker platform (cve <ID> -info) ---------- */
+
+static const struct { const char *raw; const char *pretty; } VENDOR_NAMES[] = {
+    { "microsoft", "Microsoft" }, { "apple", "Apple" }, { "google", "Google" },
+    { "linux", "Linux" }, { "redhat", "Red Hat" }, { "canonical", "Canonical" },
+    { "debian", "Debian" }, { "fedoraproject", "Fedora" }, { "suse", "SUSE" },
+    { "opensuse", "openSUSE" }, { "oracle", "Oracle" }, { "ibm", "IBM" },
+    { "cisco", "Cisco" }, { "fortinet", "Fortinet" }, { "paloaltonetworks", "Palo Alto Networks" },
+    { "juniper", "Juniper" }, { "freebsd", "FreeBSD" }, { "netbsd", "NetBSD" },
+    { "openbsd", "OpenBSD" }, { "vmware", "VMware" }, { "huawei", "Huawei" },
+    { "samsung", "Samsung" }, { "qualcomm", "Qualcomm" }, { "apache", "Apache" },
+    { "hp", "HP" }, { "hpe", "HPE" }, { "dell", "Dell" }, { "netgear", "NETGEAR" },
+    { "tp-link", "TP-Link" }, { "dlink", "D-Link" }, { "zyxel", "Zyxel" },
+    { "sonicwall", "SonicWall" }, { "ivanti", "Ivanti" }, { "citrix", "Citrix" },
+    { "f5", "F5" }, { "mozilla", "Mozilla" }, { "wordpress", "WordPress" },
+    { "openssl", "OpenSSL" }, { "mikrotik", "MikroTik" }, { "synology", "Synology" },
+    { "qnap", "QNAP" }, { "siemens", "Siemens" }, { "intel", "Intel" }, { "amd", "AMD" },
+    { "nvidia", "NVIDIA" }, { "arm", "Arm" }, { "mediatek", "MediaTek" },
+};
+
+static const struct { const char *raw; const char *pretty; } PRODUCT_NAMES[] = {
+    { "iphone os", "iOS" }, { "ipados", "iPadOS" }, { "macos", "macOS" },
+    { "mac os x", "Mac OS X" }, { "mac os x server", "Mac OS X Server" },
+    { "watchos", "watchOS" }, { "tvos", "tvOS" }, { "visionos", "visionOS" },
+    { "linux kernel", "Linux Kernel" }, { "android", "Android" },
+    { "chrome os", "ChromeOS" }, { "fortios", "FortiOS" }, { "fortiproxy", "FortiProxy" },
+    { "pan-os", "PAN-OS" }, { "junos", "Junos OS" }, { "ios", "IOS" }, { "ios xe", "IOS XE" },
+    { "ios xr", "IOS XR" }, { "nx-os", "NX-OS" }, { "enterprise linux", "Enterprise Linux" },
+    { "debian linux", "Debian Linux" }, { "ubuntu linux", "Ubuntu Linux" },
+    { "esxi", "ESXi" }, { "routeros", "RouterOS" }, { "harmonyos", "HarmonyOS" },
+    { "dsm", "DSM" }, { "qts", "QTS" },
+};
+
+/* target_sw values (application runs on ...) that denote an OS */
+static const struct { const char *raw; const char *pretty; } TARGET_OS[] = {
+    { "android", "Android" }, { "iphone os", "Apple iOS" }, { "ios", "Apple iOS" },
+    { "ipados", "Apple iPadOS" }, { "windows", "Microsoft Windows" },
+    { "linux", "Linux" }, { "macos", "Apple macOS" }, { "mac os x", "Apple Mac OS X" },
+    { "mac os", "Apple macOS" }, { "chrome os", "ChromeOS" }, { "freebsd", "FreeBSD" },
+};
+
+/* OS names that may appear in descriptions (matched on word boundaries) */
+static const struct { const char *kw; const char *pretty; } DESC_OS[] = {
+    { "windows server", "Microsoft Windows Server" }, { "windows", "Microsoft Windows" },
+    { "red hat enterprise linux", "Red Hat Enterprise Linux" }, { "rhel", "Red Hat Enterprise Linux" },
+    { "ubuntu", "Ubuntu Linux" }, { "debian", "Debian Linux" }, { "linux kernel", "Linux Kernel" },
+    { "linux", "Linux" }, { "macos", "Apple macOS" }, { "mac os", "Apple macOS" },
+    { "ipados", "Apple iPadOS" }, { "iphone", "Apple iOS" }, { "ios", "Apple iOS" },
+    { "android", "Android" }, { "chromeos", "ChromeOS" }, { "chrome os", "ChromeOS" },
+    { "freebsd", "FreeBSD" }, { "openbsd", "OpenBSD" }, { "netbsd", "NetBSD" },
+    { "solaris", "Oracle Solaris" }, { "aix", "IBM AIX" }, { "hp-ux", "HP-UX" },
+    { "fortios", "Fortinet FortiOS" }, { "pan-os", "Palo Alto PAN-OS" }, { "junos", "Juniper Junos OS" },
+    { "esxi", "VMware ESXi" }, { "routeros", "MikroTik RouterOS" }, { "harmonyos", "Huawei HarmonyOS" },
+};
+
+static const char *lookup(const char *raw, const void *table, size_t n, size_t stride)
+{
+    size_t i;
+    for (i = 0; i < n; i++) {
+        const char *const *row = (const char *const *)((const char *)table + i * stride);
+        if (strcasecmp(row[0], raw) == 0)
+            return row[1];
+    }
+    return NULL;
+}
+#define LOOKUP(raw, T) lookup((raw), (T), sizeof(T) / sizeof((T)[0]), sizeof((T)[0]))
+
+/* "windows server 2019" -> "Windows Server 2019" */
+static void title_case(const char *in, char *out, size_t len)
+{
+    size_t o = 0;
+    int start = 1;
+    for (; *in && o + 1 < len; in++) {
+        char ch = *in;
+        /* Windows release names: 22h2 -> 22H2 */
+        if (ch == 'h' && o >= 2 && isdigit((unsigned char)out[o - 1]) &&
+            isdigit((unsigned char)out[o - 2]) && isdigit((unsigned char)in[1]))
+            ch = 'H';
+        out[o++] = start ? (char)toupper((unsigned char)ch) : ch;
+        start = (*in == ' ' || *in == '-' || *in == '/');
+    }
+    out[o] = '\0';
+}
+
+void analysis_cpe_name(const cpe_t *e, char *buf, size_t len)
+{
+    char v[96], p[128];
+    const char *pv = LOOKUP(e->vendor, VENDOR_NAMES);
+    const char *pp = LOOKUP(e->product, PRODUCT_NAMES);
+    size_t vl;
+
+    if (pv)
+        snprintf(v, sizeof v, "%s", pv);
+    else
+        title_case(e->vendor, v, sizeof v);
+    if (pp)
+        snprintf(p, sizeof p, "%s", pp);
+    else
+        title_case(e->product, p, sizeof p);
+
+    /* avoid "Linux Linux Kernel", "OpenSSL OpenSSL" */
+    vl = strlen(v);
+    if (strncasecmp(p, v, vl) == 0 && (p[vl] == '\0' || p[vl] == ' '))
+        snprintf(buf, len, "%s", p);
+    else
+        snprintf(buf, len, "%s %s", v, p);
+}
+
+static int word_at(const char *hay, const char *pos, size_t n)
+{
+    unsigned char before = pos > hay ? (unsigned char)pos[-1] : ' ';
+    unsigned char after = (unsigned char)pos[n];
+    return !isalnum(before) && !isalnum(after);
+}
+
+static int contains_word(const char *hay, const char *kw)
+{
+    size_t n = strlen(kw);
+    const char *p;
+    for (p = hay; *p; p++)
+        if (strncasecmp(p, kw, n) == 0 && word_at(hay, p, n))
+            return 1;
+    return 0;
+}
+
+typedef struct {
+    const char *items[64];
+    char store[64][160];
+    size_t n;
+} strset_t;
+
+static void set_add(strset_t *s, const char *v)
+{
+    size_t i;
+    for (i = 0; i < s->n; i++)
+        if (strcmp(s->items[i], v) == 0)
+            return;
+    if (s->n >= 64)
+        return;
+    snprintf(s->store[s->n], sizeof s->store[s->n], "%s", v);
+    s->items[s->n] = s->store[s->n];
+    s->n++;
+}
+
+static void print_list(int indent, const char *label, const strset_t *s, size_t max)
+{
+    size_t i;
+    char buf[64];
+    for (i = 0; i < s->n && i < max; i++)
+        line(indent, i == 0 ? label : "", s->items[i]);
+    if (s->n > max) {
+        snprintf(buf, sizeof buf, "... 외 %zu개", s->n - max);
+        line(indent, "", buf);
+    }
+}
+
+void analysis_print_platform(const cve_t *c, int indent)
+{
+    static strset_t vul_os, run_os, apps, hw, desc_os, os_names;
+    char name[160], entry[400], av[8] = "", pr[8] = "", ui[8] = "", buf[600];
+    size_t i, k;
+    int v2 = is_v2(c);
+
+    memset(&vul_os, 0, sizeof vul_os);
+    memset(&run_os, 0, sizeof run_os);
+    memset(&apps, 0, sizeof apps);
+    memset(&hw, 0, sizeof hw);
+    memset(&desc_os, 0, sizeof desc_os);
+    memset(&os_names, 0, sizeof os_names);
+
+    for (i = 0; i < c->ncpes; i++) {
+        const cpe_t *e = &c->cpes[i];
+        analysis_cpe_name(e, name, sizeof name);
+        snprintf(entry, sizeof entry, "%s (%s)", name, e->range);
+        if (e->part == 'o') {
+            set_add(e->vulnerable ? &vul_os : &run_os, entry);
+            set_add(&os_names, name);
+        } else if (e->part == 'h') {
+            if (e->vulnerable)
+                set_add(&hw, entry);
+        } else if (e->vulnerable) {
+            const char *tos = e->target_sw[0] ? LOOKUP(e->target_sw, TARGET_OS) : NULL;
+            if (tos) {
+                snprintf(entry, sizeof entry, "%s (%s) - %s 용", name, e->range, tos);
+                set_add(&run_os, tos);
+                set_add(&os_names, tos);
+            }
+            set_add(&apps, entry);
+        }
+    }
+    for (k = 0; k < sizeof DESC_OS / sizeof DESC_OS[0]; k++)
+        if (contains_word(c->description, DESC_OS[k].kw))
+            set_add(&desc_os, DESC_OS[k].pretty);
+    /* drop generic matches covered by a more specific one ("Linux" vs "Linux Kernel") */
+    if (desc_os.n > 1) {
+        strset_t tmp;
+        memset(&tmp, 0, sizeof tmp);
+        for (i = 0; i < desc_os.n; i++) {
+            int covered = 0;
+            for (k = 0; k < desc_os.n; k++)
+                if (k != i && strstr(desc_os.items[k], desc_os.items[i]) &&
+                    strlen(desc_os.items[k]) > strlen(desc_os.items[i]))
+                    covered = 1;
+            if (!covered)
+                set_add(&tmp, desc_os.items[i]);
+        }
+        desc_os = tmp;
+        for (i = 0; i < desc_os.n; i++)
+            desc_os.items[i] = desc_os.store[i];
+    }
+
+    /* --- victim side --- */
+    printf("%*s[피해(대상) 시스템]\n", indent, "");
+    if (vul_os.n)
+        print_list(indent, "취약한 OS", &vul_os, 25);
+    if (run_os.n)
+        print_list(indent, "실행 환경 OS", &run_os, 25);
+    if (!vul_os.n && !run_os.n) {
+        if (desc_os.n) {
+            print_list(indent, "대상 OS(추정)", &desc_os, 10);
+            line(indent, "", "※ NVD에 OS 정보가 없어 설명문에서 추정");
+        } else if (c->ncpes) {
+            line(indent, "대상 OS", "특정 OS 제한 없음 (해당 소프트웨어가 설치된 모든 OS)");
+        } else {
+            line(indent, "대상 OS", "NVD 분석 전 (제품/OS 정보 없음)");
+        }
+    }
+    if (apps.n)
+        print_list(indent, "취약한 소프트웨어", &apps, 25);
+    if (hw.n)
+        print_list(indent, "취약한 하드웨어", &hw, 15);
+
+    /* --- attacker side --- */
+    printf("\n%*s[가해(공격자) 환경]\n", indent, "");
+    if (c->vector[0]) {
+        metric(c->vector, "AV", av, sizeof av);
+        metric(c->vector, v2 ? "Au" : "PR", pr, sizeof pr);
+        metric(c->vector, "UI", ui, sizeof ui);
+    }
+    if (!av[0]) {
+        line(indent, "공격자 OS", "CVSS 미분석 - 아직 판단할 수 없음");
+    } else {
+        const strset_t *targets = os_names.n ? &os_names : &desc_os;
+        char tlist[400] = "";
+        size_t o = 0;
+        for (i = 0; i < targets->n && i < 4; i++)
+            o += (size_t)snprintf(tlist + o, sizeof tlist - o, "%s%s", i ? ", " : "", targets->items[i]);
+        if (targets->n > 4)
+            snprintf(tlist + o, sizeof tlist - o, " 등");
+
+        switch (av[0]) {
+        case 'N':
+            line(indent, "공격자 OS", "제한 없음 - Windows, Linux, macOS 등 어떤 OS든 가능");
+            line(indent, "공격 위치", "대상에 네트워크(인터넷/사내망)로 접근할 수 있는 곳");
+            break;
+        case 'A':
+            line(indent, "공격자 OS", "제한 없음 - 어떤 OS/기기든 가능");
+            line(indent, "공격 위치", "대상과 같은 네트워크 구간 (LAN, Wi-Fi, 블루투스 범위 등)");
+            break;
+        case 'L':
+            snprintf(buf, sizeof buf, "대상 OS와 동일해야 함%s%s%s",
+                     tlist[0] ? " (" : "", tlist, tlist[0] ? ")" : "");
+            line(indent, "공격자 OS", buf);
+            line(indent, "공격 위치", "대상 시스템 내부 - 로그인 계정 또는 악성 파일 실행이 필요");
+            break;
+        case 'P':
+            line(indent, "공격자 OS", "무관 - 장비에 직접 접근 (USB, 디버그 포트, 저장장치 탈착 등)");
+            line(indent, "공격 위치", "대상 기기 앞 (물리적 접근)");
+            break;
+        }
+        if (v2)
+            line(indent, "필요 계정", pr[0] == 'N' ? "없음" : "대상 시스템 계정 필요");
+        else
+            line(indent, "필요 계정",
+                 pr[0] == 'N' ? "없음 (로그인 불필요)"
+                 : pr[0] == 'L' ? "대상 시스템의 일반 사용자 계정"
+                 : pr[0] == 'H' ? "대상 시스템의 관리자 계정" : "알 수 없음");
+        if (ui[0] && ui[0] != 'N') {
+            snprintf(buf, sizeof buf, "피해자가 %s에서 악성 링크/파일을 열어야 함",
+                     tlist[0] ? tlist : "대상 시스템");
+            line(indent, "피해자 행동", buf);
+        }
+    }
+    printf("%*s※ CVE/NVD 데이터에는 공격자 OS 항목이 없습니다. 위 내용은 공격 벡터(AV/PR/UI)로 추론한 결과입니다.\n",
+           indent, "");
 }

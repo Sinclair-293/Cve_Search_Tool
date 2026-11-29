@@ -52,6 +52,24 @@ check "unscored"             "CVSS 미분석"           $BIN show CVE-2026-10010
 check "table path column"    "원격"                  sh -c "$BIN search -n 1 | sed -n 3p"
 check "table type column"    "Overflow"              sh -c "$BIN search -n 1 | sed -n 3p"
 check "table rce tag"        "RCE"                   sh -c "$BIN search -k apache -n 1 | sed -n 3p"
+check "info: shorthand cmd"   "대상 / 공격자 OS 정보"  $BIN CVE-2025-20001 -info
+check "info: vulnerable OS"  "Microsoft Windows 10 22H2 (10.0.19045.5131 미만)" $BIN CVE-2025-20001 -info
+check "info: server OS"      "Microsoft Windows Server 2022 (10.0.20348.2849 미만)" $BIN cve-2025-20001 --info
+check "info: local attacker" "대상 OS와 동일해야 함 (Microsoft Windows 10 22H2" $BIN CVE-2025-20001 -info
+check "info: needs account"  "대상 시스템의 일반 사용자 계정" $BIN CVE-2025-20001 -info
+check "info: show --info"    "취약한 OS"             $BIN show CVE-2025-20001 --info
+check "info: linux kernel os" "Linux Kernel (2.0 이상" $BIN CVE-2026-10002 -info
+check "info: platform os"    "실행 환경 OS"          $BIN CVE-2026-10000 -info
+check "info: network attacker" "제한 없음 - Windows, Linux, macOS" $BIN CVE-2026-10000 -info
+check "info: physical"       "물리적 접근"           $BIN CVE-2026-10004 -info
+check "info: android app"    "Google Chrome (2.0 이상 ~ 2.5.0 미만) - Android 용" $BIN CVE-2026-10004 -info
+check "info: desc OS guess"  "Apple macOS"           $BIN CVE-2025-20002 -info
+check "info: desc guess note" "설명문에서 추정"       $BIN CVE-2025-20002 -info
+check "info: no bios->ios"   "0"                     sh -c "$BIN CVE-2025-20002 -info | grep -c 'Apple iOS'"
+check "info: victim action"  "피해자가 Microsoft Windows, Apple macOS에서" $BIN CVE-2025-20002 -info
+check "info: unscored"       "아직 판단할 수 없음"   $BIN CVE-2026-10010 -info
+check "info: disclaimer"     "공격자 OS 항목이 없습니다" $BIN CVE-2026-10000 -info
+check "plain id = show"      "공격 분석"             $BIN CVE-2026-10000
 check "show not found"       "찾을 수 없습니다"        $BIN show CVE-1999-0001
 check "verbose"              "CVSS v3.1"             $BIN search -n 1 -v
 check "verbose analysis"     "공격 복잡도"           $BIN search -n 1 -v

@@ -4,6 +4,16 @@
 #include <stddef.h>
 #include <time.h>
 
+/* One CPE match from the NVD "configurations" block. */
+typedef struct {
+    char part;              /* 'a' application, 'o' operating system, 'h' hardware */
+    char vendor[64];
+    char product[96];
+    char range[200];        /* "2.0 이상 ~ 2.6.0 미만", "1.5", "전체 버전" */
+    char target_sw[48];     /* platform an application runs on (e.g. "android"), or "" */
+    int vulnerable;         /* 1 = this product is vulnerable, 0 = running-on platform */
+} cpe_t;
+
 typedef struct {
     char id[32];
     char published[32];     /* "2026-11-28T15:15:07.123" */
@@ -19,6 +29,8 @@ typedef struct {
     size_t ncwes;
     char **products;        /* affected products: "vendor product (version range)" */
     size_t nproducts;
+    cpe_t *cpes;            /* all CPE matches (vulnerable + platform) */
+    size_t ncpes;
 } cve_t;
 
 typedef struct {

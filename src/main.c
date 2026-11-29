@@ -61,6 +61,7 @@ static void usage_main(void)
         "  cve config remove              저장된 API 키 삭제\n"
         "  cve search [옵션] [키워드...]   CVE 검색\n"
         "  cve show <CVE-ID>              특정 CVE 상세 정보 + 공격 경로 분석\n"
+        "  cve <CVE-ID> -info             대상(피해) OS·버전, 공격자(가해) 환경까지 표시\n"
         "  cve watch [옵션] [키워드...]    새 CVE 실시간 감시 (주기적으로 확인)\n"
         "  cve help                       도움말\n\n"
         "검색 옵션:\n"
@@ -86,6 +87,7 @@ static void usage_main(void)
         "  cve search -k \"remote code\" -s severity -n 10\n"
         "  cve search -s severity -d 7 -l critical\n"
         "  cve show CVE-2021-44228\n"
+        "  cve CVE-2024-3400 -info             # 대상 OS/버전 + 공격자 환경\n"
         "  cve watch -l critical -b            # CRITICAL 새 CVE 감시 + 알림음\n"
         "  cve watch -k \"fortinet\" -i 600 -o fortinet.log\n\n"
         "API 키 발급: https://nvd.nist.gov/developers/request-an-api-key\n"
@@ -341,14 +343,14 @@ static void print_table(const cve_list_t *l, size_t limit, int verbose)
     }
 }
 
-static void print_detail(const cve_t *c)
+static void print_detail(const cve_t *c, int info)
 {
     int width = term_width();
     size_t i;
 
     printf("%s%s%s\n", C_BOLD, c->id, C_RESET);
     printf("  ");
-    analysis_print_pad("위험도", 16);
+    analysis_print_pad("위험도", 18);
     printf(": ");
     print_score(c);
     printf("\n");
@@ -356,18 +358,22 @@ static void print_detail(const cve_t *c)
         char label[32];
         snprintf(label, sizeof label, "CVSS v%s", c->cvss_version);
         printf("  ");
-        analysis_print_pad(label, 16);
+        analysis_print_pad(label, 18);
         printf(": %s\n", c->vector);
     }
     printf("  ");
-    analysis_print_pad("공개일", 16);
+    analysis_print_pad("공개일", 18);
     printf(": %.19s\n  ", c->published);
-    analysis_print_pad("최종 수정일", 16);
+    analysis_print_pad("최종 수정일", 18);
     printf(": %.19s\n", c->modified);
     printf("\n%s설명%s\n", C_BOLD, C_RESET);
     print_wrapped(c->description, 2, width);
+    if (info) {
+        printf("\n%s대상 / 공격자 OS 정보%s\n", C_BOLD, C_RESET);
+        analysis_print_platform(c, 2);
+    }
     printf("\n%s공격 분석 (어떻게 발생하는가)%s\n", C_BOLD, C_RESET);
-    analysis_print(c, 2, 30);
+    analysis_print(c, 2, info ? 0 : 30);
     if (c->nrefs) {
         printf("\n%s참고 링크%s\n", C_BOLD, C_RESET);
         for (i = 0; i < c->nrefs && i < 15; i++)
@@ -515,19 +521,37 @@ static int cmd_search(int argc, char **argv)
     return 0;
 }
 
+static int is_info_flag(const char *a)
+{
+    return strcmp(a, "-info") == 0 || strcmp(a, "--info") == 0 || strcmp(a, "-I") == 0 ||
+           strcmp(a, "info") == 0 || strcmp(a, "--os") == 0;
+}
+
+/* cve show <ID> [--info]   |   cve <ID> [-info] */
 static int cmd_show(int argc, char **argv)
 {
-    char key[256], id[64];
+    char key[256], id[64] = "";
     size_t i;
-    int has_key;
+    int has_key, info = 0, a;
     nvd_query_t q;
     cve_list_t list;
 
-    if (argc < 2) {
-        fprintf(stderr, "사용법: cve show <CVE-ID>\n");
+    for (a = 1; a < argc; a++) {
+        if (is_info_flag(argv[a]))
+            info = 1;
+        else if (strcmp(argv[a], "--no-color") == 0)
+            ;
+        else if (!id[0])
+            snprintf(id, sizeof id, "%s", argv[a]);
+        else {
+            fprintf(stderr, "알 수 없는 인자: %s\n", argv[a]);
+            return 1;
+        }
+    }
+    if (!id[0]) {
+        fprintf(stderr, "사용법: cve show <CVE-ID> [-info]  또는  cve <CVE-ID> -info\n");
         return 1;
     }
-    snprintf(id, sizeof id, "%s", argv[1]);
     for (i = 0; id[i]; i++)
         id[i] = (char)toupper((unsigned char)id[i]);
     if (strncmp(id, "CVE-", 4) != 0) {
@@ -551,7 +575,7 @@ static int cmd_show(int argc, char **argv)
         cve_list_free(&list);
         return 1;
     }
-    print_detail(&list.items[0]);
+    print_detail(&list.items[0], info);
     cve_list_free(&list);
     return 0;
 }
@@ -803,6 +827,8 @@ int main(int argc, char **argv)
         return cmd_search(argc - 1, argv + 1);
     if (strcmp(argv[1], "show") == 0)
         return cmd_show(argc - 1, argv + 1);
+    if (strncasecmp(argv[1], "CVE-", 4) == 0)       /* cve CVE-2024-1234 -info */
+        return cmd_show(argc, argv);
     if (strcmp(argv[1], "watch") == 0)
         return cmd_watch(argc - 1, argv + 1);
 

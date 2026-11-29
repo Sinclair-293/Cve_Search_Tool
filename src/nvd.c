@@ -56,6 +56,7 @@ static void cve_free(cve_t *c)
     for (i = 0; i < c->nproducts; i++)
         free(c->products[i]);
     free(c->products);
+    free(c->cpes);
 }
 
 void cve_list_free(cve_list_t *list)
@@ -141,6 +142,7 @@ static void parse_metrics(const cJSON *metrics, cve_t *c)
 }
 
 #define MAX_PRODUCTS 30
+#define MAX_CPES     300
 
 static void add_unique(char ***arr, size_t *n, const char *val)
 {
@@ -200,11 +202,21 @@ static void parse_products(const cJSON *configs, cve_t *c)
                 const char *ee = jstr(m, "versionEndExcluding");
                 char vendor[64], product[96], ver[64], range[200], line[400];
 
-                if (!crit || !cJSON_IsTrue(vul) || c->nproducts >= MAX_PRODUCTS)
+                char tsw[48];
+                size_t k;
+                int dup = 0, is_vul = cJSON_IsTrue(vul);
+
+                char part;
+
+                if (!crit || strncmp(crit, "cpe:2.3:", 8) != 0 || !crit[8])
                     continue;
+                part = crit[8];
                 cpe_field(crit, 1, vendor, sizeof vendor);
                 cpe_field(crit, 2, product, sizeof product);
                 cpe_field(crit, 3, ver, sizeof ver);
+                cpe_field(crit, 8, tsw, sizeof tsw); /* target_sw */
+                if (strcmp(tsw, "*") == 0 || strcmp(tsw, "-") == 0)
+                    tsw[0] = '\0';
                 range[0] = '\0';
                 if (si || se || ei || ee) {
                     snprintf(range, sizeof range, "%s%s%s%s%s",
@@ -216,6 +228,32 @@ static void parse_products(const cJSON *configs, cve_t *c)
                 } else {
                     snprintf(range, sizeof range, "전체 버전");
                 }
+
+                /* structured entry (deduplicated) */
+                for (k = 0; k < c->ncpes; k++) {
+                    const cpe_t *e = &c->cpes[k];
+                    if (e->part == part && e->vulnerable == is_vul &&
+                        strcmp(e->vendor, vendor) == 0 && strcmp(e->product, product) == 0 &&
+                        strcmp(e->range, range) == 0 && strcmp(e->target_sw, tsw) == 0)
+                        dup = 1;
+                }
+                if (!dup && c->ncpes < MAX_CPES) {
+                    cpe_t *p = realloc(c->cpes, (c->ncpes + 1) * sizeof *p);
+                    if (p) {
+                        cpe_t *e = &p[c->ncpes++];
+                        c->cpes = p;
+                        memset(e, 0, sizeof *e);
+                        e->part = part;
+                        e->vulnerable = is_vul;
+                        copy_str(e->vendor, sizeof e->vendor, vendor);
+                        copy_str(e->product, sizeof e->product, product);
+                        copy_str(e->range, sizeof e->range, range);
+                        copy_str(e->target_sw, sizeof e->target_sw, tsw);
+                    }
+                }
+
+                if (!is_vul || c->nproducts >= MAX_PRODUCTS)
+                    continue;
                 snprintf(line, sizeof line, "%s %s (%s)", vendor, product, range);
                 add_unique(&c->products, &c->nproducts, line);
             }

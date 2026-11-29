@@ -34,7 +34,7 @@ def make(i):
         "metrics": {}, "references": [{"url": f"https://example.com/advisory/{i}"}],
         "weaknesses": [{"description": [{"lang": "en", "value": CWES[i % 5]}]}],
         "configurations": [{"nodes": [{"operator": "OR", "cpeMatch": [
-            {"vulnerable": True, "criteria": f"cpe:2.3:a:{VENDORS[i % 5][0]}:{VENDORS[i % 5][1]}:*:*:*:*:*:*:*:*",
+            {"vulnerable": True, "criteria": f"cpe:2.3:{'o' if i % 5 == 2 else 'a'}:{VENDORS[i % 5][0]}:{VENDORS[i % 5][1]}:*:*:*:*:*:{'android' if i % 5 == 4 else '*'}:*:*",
              "versionStartIncluding": "2.0", "versionEndExcluding": f"2.{i % 9 + 1}.0"},
             {"vulnerable": True, "criteria": f"cpe:2.3:a:{VENDORS[i % 5][0]}:{VENDORS[i % 5][1]}:1.{i % 7}:*:*:*:*:*:*:*"},
             {"vulnerable": False, "criteria": "cpe:2.3:o:microsoft:windows:-:*:*:*:*:*:*:*"}]}]}],
@@ -45,7 +45,31 @@ def make(i):
             "vectorString": VECTORS[i % 5]}}]
     return cve
 
-DB = sorted((make(i) for i in range(400)), key=lambda c: c["published"])  # oldest first, like NVD
+def special():
+    old = (NOW - timedelta(days=300)).strftime("%Y-%m-%dT%H:%M:%S.000")
+    win = {"id": "CVE-2025-20001", "published": old, "lastModified": old,
+           "descriptions": [{"lang": "en", "value": "Windows Kernel Elevation of Privilege Vulnerability"}],
+           "metrics": {"cvssMetricV31": [{"type": "Primary", "cvssData": {"version": "3.1",
+               "baseScore": 7.8, "baseSeverity": "HIGH",
+               "vectorString": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H"}}]},
+           "weaknesses": [{"description": [{"lang": "en", "value": "CWE-416"}]}],
+           "references": [],
+           "configurations": [{"nodes": [{"operator": "OR", "cpeMatch": [
+               {"vulnerable": True, "criteria": "cpe:2.3:o:microsoft:windows_10_22h2:*:*:*:*:*:*:x64:*",
+                "versionEndExcluding": "10.0.19045.5131"},
+               {"vulnerable": True, "criteria": "cpe:2.3:o:microsoft:windows_11_23h2:*:*:*:*:*:*:arm64:*",
+                "versionEndExcluding": "10.0.22631.4460"},
+               {"vulnerable": True, "criteria": "cpe:2.3:o:microsoft:windows_server_2022:*:*:*:*:*:*:*:*",
+                "versionEndExcluding": "10.0.20348.2849"}]}]}]}
+    desc = {"id": "CVE-2025-20002", "published": old, "lastModified": old,
+            "descriptions": [{"lang": "en", "value": "A crafted document opened in the desktop client on Windows and macOS allows remote code execution. BIOS is not affected."}],
+            "metrics": {"cvssMetricV31": [{"type": "Primary", "cvssData": {"version": "3.1",
+                "baseScore": 8.8, "baseSeverity": "HIGH",
+                "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H"}}]},
+            "weaknesses": [], "references": []}
+    return [win, desc]
+
+DB = sorted([make(i) for i in range(400)] + special(), key=lambda c: c["published"])  # oldest first, like NVD
 WINDOW_REQUESTS = 0  # after the first date-window request, a "new" CVE gets published
 
 def publish_new():

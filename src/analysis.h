@@ -26,4 +26,10 @@ int analysis_display_width(const char *s);
 /* Print s, padded with spaces to `cols` display columns. */
 void analysis_print_pad(const char *s, int cols);
 
+/* Human-readable product name for a CPE entry ("Microsoft Windows 10 22h2"). */
+void analysis_cpe_name(const cpe_t *e, char *buf, size_t len);
+
+/* Print victim OS/software/hardware and inferred attacker environment. */
+void analysis_print_platform(const cve_t *c, int indent);
+
 #endif
