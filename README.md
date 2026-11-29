@@ -1,14 +1,13 @@
 
-#made by ai
-
-this code use nvd api
+# made by ai
+왜만들었는가? = 한국어로된 cve검색기를 못찾아서 공부목적으로 제작
+## this code use nvd api
 
 # cve-tool
 
-NVD(National Vulnerability Database) API 2.0 과 FIRST EPSS 를 사용하는 C 언어 기반 CVE 조회 도구입니다.
-`cve` 만 입력하면 msfconsole 처럼 대화형 셸이 열리고, `search` → `use` → `info` 흐름으로 CVE를 조사할 수 있습니다.
+It is a C-language CVE lookup tool that uses NVD (National Vulnerability Database) API 2.0 and FIRST EPSS.
 
-## 빌드 & 설치
+## build & install
 
 ```sh
 # Ubuntu / Debian / WSL
@@ -20,61 +19,57 @@ make
 sudo make install      # /usr/local/bin/cve
 ```
 
-`libreadline-dev` 가 있으면 셸에서 방향키 히스토리·Tab 자동완성이 켜집니다 (없어도 빌드됩니다. 끄려면 `make READLINE=0`).
+If there is `libreadline-dev`, the arrow key history and Tab autocomplete will be enabled in the shell (it can be built without it). To turn it off, `make READLINE=0`).
 
-## API 키
+## API key setting
 
-###setting
-cve config set-key            # 키 입력 
-cve config show               # 저장된 키 확인
-cve config remove             # 저장된 키 삭제
+### setting
+cve config set-key            # key input
+cve config show               # Check the saved key
+cve config remove             # Delete the stored key
 
-
-| 명령 | 설명 |
+###
+| Command | Explanation |
 |------|------|
-| `search [옵션] [키워드...]` | 검색. 결과에 `#` 번호가 붙음 |
-| `info <CVE-ID \| 번호>` | CVE 전체 정보 (아래 참고) |
-| `use <CVE-ID \| 번호>` / `info` / `back` | CVE 선택 → `info` 만 입력해도 표시 / 선택 해제 |
-| `config set-key \| show \| remove` | API 키 관리 |
+| `search [options] [keyword...]` | Search. The result is `#` numbered |
+| `info <CVE-ID \| Number>` | Full CVE Information (see below) |
+| `use <CVE-ID \| Number>` / `info` / `back` | CVE selection → Display / Unselect `info` alone |
+| `config set-key \| show \| remove` | API key management |
 | `help`, `clear`, `version`, `exit` | |
 
-- `Ctrl+C`: 진행 중인 검색/조회만 중단하고 셸로 돌아옵니다. `Ctrl+D` 또는 `exit` 로 종료.
-- 따옴표 지원: `search "remote code execution" -d 0`
-- 명령을 파이프로 넣을 수도 있습니다: `printf 'use CVE-2021-44228\ninfo\n' | cve`
+- `Ctrl+C`: It only stops ongoing searches/inquiries and returns to the shell. `Ctrl+D` or `exit`.
+- Quotation Mark Support: `search "remote code execution" -d 0`
+- Commands can also be inserted into the pipe: `printf 'use CVE-2021-44228\ninfo\n' | cve`
 
-셸 없이 한 줄로도 쓸 수 있습니다: `cve search ...`, `cve info <ID>`, `cve <ID>`, `cve config ...`
+It can be written in one line without a shell: `cve search ...`, `cve info <ID>`, `cve <ID>`, `cve config ...`
 
-## 검색 (search)
+## Search
 
-| 옵션 | 설명 |
+| Options | Explanation |
 |------|------|
-| `-k, --keyword <텍스트>` | 키워드 (여러 단어는 모두 포함된 CVE). 위치 인자도 키워드로 사용 |
-| `-s, --sort <latest\|severity>` | 최신순(기본) / 위험도순 (`최신순`, `위험도순`도 가능) |
-| `-l, --level <critical\|high\|medium\|low>` | CVSS v3 등급 필터 |
-| `-d, --days <N>` | 최근 N일 (기본 30, `0` = 전체 기간; 120일 초과는 자동 분할 조회) |
-| `-n, --limit <N>` | 표시 개수 (기본 20) |
-| `-m, --max-fetch <N>` | 정렬 대상으로 수집할 최대 건수 (기본 5000) |
-| `--no-epss` | EPSS 조회 생략 |
+| `-k, --keyword <text>` | Keyword (CVE that includes multiple words). Location factors are also used as keywords |
+| `-s, --sort <latest\|severity>` | In order of the latest (basic) / In order of risk (`in order of the latest`, `in order of risk` also possible) |
+| `-l, --level <critical\|high\|medium\|low>` | CVSS v3 grade filter |
+| `-d, --days <N>` | Recent N days (basic 30, `0` = total period; automatic split-up inquiry for those exceeding 120 days) |
+| `-n, --limit <N>` | Number of marks (basic 20) |
+| `-m, --max-fetch <N>` | Maximum number of cases to be collected for sorting (basic 5000) |
+| `-no-epss` | EPSS inquiry omitted |
 
-표 항목:
-- `EPSS`: 30일 내 악용 활동 확률 추정 (FIRST). `-` = EPSS 데이터 없음, `?` = 조회 실패, `!` = 응답 값 오류.
-  조회 실패/오류는 **0점으로 표시하지 않습니다.** 0이 아닌 아주 작은 값은 `<0.01%`.
-- `경로`: CVSS 공격 경로 (원격/인접/로컬/물리)
-- `TYPE`: NVD CWE 기준 유형 (UAF, OOB-Write, SQLi ...). CWE가 없어 설명문 단어로 표시한 경우 `*`
+Table Items:
+- `EPSS`: Estimation of the probability of abuse activity within 30 days (FIRST). `-` = No EPSS data, `? ` = Inquiry failure, `! ` = Response value error.
+Inquiry failures/errors are not marked as **0 points.** Very small values that are not 0 are `<0.01%`.
+- `Route`: CVSS attack path (remote/adjacent/local/physical)
+- `TYPE`: NVD CWE standard type (UAF, OOB-Write, SQLi ...). If there is no CWE and it is marked with explanatory words, `*`
 
-## CVE 정보 (info)
+## CVE Information (info)
 
-`info` 하나로 모든 정보를 보여줍니다. 각 섹션에 출처를 표시하며, 한 정보는 한 섹션에만 나옵니다.
+`info` shows all the information in one place. The source is indicated in each section, and one piece of information appears in only one section.
 
 
-### 악용 점수 읽는 법
+How to read misused scores
 
-| 지표 | 의미 | 주의 |
+| Indicator | Meaning | Caution |
 |------|------|------|
-| EPSS 점수 | 향후 30일 안에 실제 악용 활동이 관측될 확률 추정치 (0~1) | 예측값이며 심각도(CVSS)와 다른 지표 |
-| EPSS 백분위 | EPSS 점수가 이 CVE와 같거나 낮은 CVE의 비율 | |
-| CISA KEV | 실제 공격에 악용된 것으로 CISA가 확인한 목록에 등재 | 미등재 ≠ 악용되지 않음 |
-| CVSS 악용성 하위 점수 | 공격 조건(AV/AC/PR/UI 등)으로 계산한 값 | 실제 악용 여부와 무관, v4 에는 없음 |
-| 익스플로잇 성숙도(E) | 벡터에 포함된 경우에만 표시 | NVD 벡터에는 보통 없음 |
-
-
+| EPSS Score | Estimates of the probability that actual abuse activities will be observed within the next 30 days (0~1) | Predicted value and different indicators from severity (CVSS) |
+| EPSS percentile | The ratio of CVEs with EPSS scores equal to or lower than this CVE | |
+| 
