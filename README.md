@@ -14,11 +14,15 @@ It is a C-language CVE lookup tool that uses NVD (National Vulnerability Databas
 
 ```sh
 # Ubuntu / Debian / WSL
-sudo apt install build-essential libcurl4-openssl-dev libcjson-dev libreadline-dev
-# macOS (Homebrew)
-brew install curl cjson readline
+
+git clone https://github.com/sinclair-sec/Cve_Search_Tool.git
+
+sudo apt install build-essential 
+
+libcurl4-openssl-dev libcjson-dev libreadline-dev
 
 make
+
 sudo make install      # /usr/local/bin/cve
 ```
 
