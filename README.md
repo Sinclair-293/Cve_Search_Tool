@@ -55,21 +55,6 @@ It can be written in one line without a shell: `cve search ...`, `cve info <ID>`
 | `-m, --max-fetch <N>` | Maximum number of cases to be collected for sorting (basic 5000) |
 | `-no-epss` | EPSS inquiry omitted |
 
-Table Items:
-- `EPSS`: Estimation of the probability of abuse activity within 30 days (FIRST). `-` = No EPSS data, `? ` = Inquiry failure, `! ` = Response value error.
-Inquiry failures/errors are not marked as **0 points.** Very small values that are not 0 are `<0.01%`.
-- `Route`: CVSS attack path (remote/adjacent/local/physical)
-- `TYPE`: NVD CWE standard type (UAF, OOB-Write, SQLi ...). If there is no CWE and it is marked with explanatory words, `*`
-
 ## CVE Information (info)
 
 `info` shows all the information in one place. The source is indicated in each section, and one piece of information appears in only one section.
-
-
-How to read misused scores
-
-| Indicator | Meaning | Caution |
-|------|------|------|
-| EPSS Score | Estimates of the probability that actual abuse activities will be observed within the next 30 days (0~1) | Predicted value and different indicators from severity (CVSS) |
-| EPSS percentile | The ratio of CVEs with EPSS scores equal to or lower than this CVE | |
-| 
