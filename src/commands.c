@@ -116,7 +116,7 @@ static int load_key_or_warn(char *key, size_t len)
     if (!warned)
         fprintf(stderr,
                 "%s경고:%s 저장된 API 키가 없습니다. 키 없이도 검색되지만 요청 속도가 크게 제한됩니다.\n"
-                "      'config set-key <API_KEY>' 로 등록하세요.\n\n",
+                "      'config set-key' 로 등록하세요.\n\n",
                 use_color ? "\033[33m" : "", C_RESET);
     warned = 1;
     return 0;
@@ -253,8 +253,12 @@ int cmd_config(int argc, char **argv)
             fprintf(stderr, "API 키가 입력되지 않았습니다.\n");
             return 1;
         }
+        config_normalize_key(key);
         if (!config_valid_key(key)) {
-            fprintf(stderr, "오류: 올바르지 않은 API 키 형식입니다.\n");
+            char why[200];
+            config_explain_key(key, why, sizeof why);
+            fprintf(stderr, "오류: 올바르지 않은 API 키 형식입니다 - %s\n"
+                            "      메일로 받은 키만 복사했는지 확인하세요 (영문·숫자·'-' 로 된 문자열).\n", why);
             return 1;
         }
         if (config_save_key(key) != 0) {

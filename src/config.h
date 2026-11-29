@@ -16,6 +16,12 @@ int config_load_key(char *buf, size_t len);
 /* 1 if key looks like an NVD API key (8-128 chars of [A-Za-z0-9_-]). */
 int config_valid_key(const char *key);
 
+/* Strip paste artifacts (surrounding spaces/quotes/<>, invisible chars). In place. */
+void config_normalize_key(char *key);
+
+/* Human-readable reason a key is rejected (never includes the key). */
+void config_explain_key(const char *key, char *buf, size_t len);
+
 /* Delete the config file. Returns 0 on success. */
 int config_remove(void);
 

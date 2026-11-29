@@ -36,6 +36,16 @@ check "config dir is 700"    "700"                   stat -c %a "$TMP/cfg/cve-to
 check "show masks key"       "abcd****************7890" $BIN config show
 check "set-key via stdin"    "저장되었습니다"          sh -c "echo 'abcd1234-ef56-7890-abcd-ef1234567890' | $BIN config set-key"
 check "reject bad key"       "올바르지 않은"           $BIN config set-key 'bad key!'
+check "bad key: says why"    "4번째 글자가 공백"      $BIN config set-key 'bad key!'
+check "bad key: no echo"     "0"                     sh -c "$BIN config set-key 'abcd1234-ef56-7890-abcd-ef12345!' 2>&1 | grep -c 'abcd1234'"
+check "bad key: korean char" "영문/숫자가 아닌 문자"  $BIN config set-key 'abcd1234-ef56-7890-가bcd-ef1234567890'
+check "bad key: length"      "길이가 3자"            $BIN config set-key 'abc'
+check "paste: spaces trimmed" "저장되었습니다"        $BIN config set-key '  abcd1234-ef56-7890-abcd-ef1234567890  '
+check "paste: quotes stripped" "저장되었습니다"       $BIN config set-key '"abcd1234-ef56-7890-abcd-ef1234567890"'
+check "paste: <> stripped"   "저장되었습니다"          $BIN config set-key '<abcd1234-ef56-7890-abcd-ef1234567890>'
+check "paste: NBSP/ZWSP"     "저장되었습니다"          $BIN config set-key "$(printf '\302\240abcd1234-ef56-7890-abcd-ef1234567890\342\200\213')"
+check "paste: CRLF via stdin" "저장되었습니다"         sh -c "printf ' abcd1234-ef56-7890-abcd-ef1234567890\r\n' | $BIN config set-key"
+check "stored key is clean"  "abcd****************7890" $BIN config show
 check "reject env CRLF key"  "형식이 올바르지 않아 무시" env "NVD_API_KEY=$(printf 'abcdefgh\r\nX-Evil: 1')" $BIN config show
 check "symlinked tmp not followed" "저장되었습니다"   sh -c "ln -sf $TMP/victim $TMP/cfg/cve-tool/config.tmp.123; $BIN config set-key abcd1234-ef56-7890-abcd-ef1234567890"
 check "victim file untouched" "No such file"         ls "$TMP/victim"
@@ -216,6 +226,7 @@ check_not "api key not leaked" "LEAKED"              cat "$TMP/redir.out"
 
 echo "# misc"
 check "invalid key error"    "HTTP 404"              env NVD_API_KEY=bad-key-0000 $BIN search -n 1
+check "server message shown" "서버 응답 메시지: Invalid apiKey" env NVD_API_KEY=bad-key-0000 $BIN search -n 1
 check "remove key"           "삭제했습니다"            $BIN config remove
 check "watch removed (cli)"  "알 수 없는 명령: watch" $BIN watch
 check "watch removed (shell)" "알 수 없는 명령: watch" shell watch exit

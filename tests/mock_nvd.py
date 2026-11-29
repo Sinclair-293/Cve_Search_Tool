@@ -148,7 +148,7 @@ class H(BaseHTTPRequestHandler):
         if urlparse(self.path).path.startswith("/epss"):
             return self.epss()
         if self.headers.get("apiKey") == "bad-key-0000":
-            self.send_response(404); self.end_headers(); return
+            self.send_response(404); self.send_header("message", "Invalid apiKey"); self.end_headers(); return
         q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
         rows = DB
         if "cveId" in q:

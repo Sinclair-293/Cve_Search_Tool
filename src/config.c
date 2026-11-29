@@ -29,6 +29,68 @@ int config_valid_key(const char *k)
     return 1;
 }
 
+/* Remove what copy/paste typically adds around a key, in place:
+ * surrounding whitespace, one pair of quotes or <>, and invisible
+ * characters (NBSP U+00A0, zero-width U+200B..U+200D, BOM U+FEFF). */
+void config_normalize_key(char *k)
+{
+    unsigned char *r = (unsigned char *)k, *w = (unsigned char *)k;
+    size_t n;
+
+    while (*r) {
+        if (r[0] == 0xC2 && r[1] == 0xA0) { r += 2; continue; }
+        if (r[0] == 0xE2 && r[1] == 0x80 && r[2] >= 0x8B && r[2] <= 0x8D) { r += 3; continue; }
+        if (r[0] == 0xEF && r[1] == 0xBB && r[2] == 0xBF) { r += 3; continue; }
+        *w++ = *r++;
+    }
+    *w = '\0';
+
+    for (;;) {
+        n = strlen(k);
+        while (n && isspace((unsigned char)k[n - 1]))
+            k[--n] = '\0';
+        while (*k && isspace((unsigned char)*k))
+            memmove(k, k + 1, n--);
+        if (n >= 2 && ((k[0] == '"' && k[n - 1] == '"') || (k[0] == '\'' && k[n - 1] == '\'') ||
+                       (k[0] == '<' && k[n - 1] == '>'))) {
+            k[n - 1] = '\0';
+            memmove(k, k + 1, n - 1);
+            continue;
+        }
+        break;
+    }
+}
+
+/* Explain why a key is rejected, without printing the key itself. */
+void config_explain_key(const char *k, char *buf, size_t len)
+{
+    size_t n = strlen(k), i;
+
+    if (n == 0) {
+        snprintf(buf, len, "입력된 내용이 없습니다");
+        return;
+    }
+    if (n < 8 || n > 128) {
+        snprintf(buf, len, "길이가 %zu자입니다 (NVD 키는 보통 36자, 예: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)", n);
+        return;
+    }
+    for (i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)k[i];
+        if (isalnum(c) || c == '-' || c == '_')
+            continue;
+        if (c == ' ' || c == '\t')
+            snprintf(buf, len, "%zu번째 글자가 공백입니다 (키 중간에 공백이 들어감)", i + 1);
+        else if (c >= 0x80)
+            snprintf(buf, len, "%zu번째 글자가 영문/숫자가 아닌 문자(한글·전각 문자 등)입니다", i + 1);
+        else if (c < 0x20 || c == 0x7F)
+            snprintf(buf, len, "%zu번째 글자가 보이지 않는 제어 문자입니다", i + 1);
+        else
+            snprintf(buf, len, "%zu번째 글자 '%c' 는 키에 쓰이지 않는 문자입니다", i + 1, c);
+        return;
+    }
+    snprintf(buf, len, "형식 오류");
+}
+
 static int config_dir(char *buf, size_t len)
 {
     const char *xdg = getenv("XDG_CONFIG_HOME");
@@ -140,7 +202,11 @@ int config_load_key(char *buf, size_t len)
     FILE *fp;
     int found = -1;
 
+    char envbuf[256];
     if (env && *env) {
+        snprintf(envbuf, sizeof envbuf, "%s", env);
+        config_normalize_key(envbuf);
+        env = envbuf;
         if (!config_valid_key(env)) {
             fprintf(stderr, "경고: 환경변수 NVD_API_KEY 형식이 올바르지 않아 무시합니다.\n");
         } else {

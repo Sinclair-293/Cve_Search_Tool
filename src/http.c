@@ -1,11 +1,13 @@
 #define _POSIX_C_SOURCE 200809L
 #define _DEFAULT_SOURCE
 #include "http.h"
+#include "text.h"
 
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 
 #define HTTP_RETRIES  3
@@ -33,6 +35,27 @@ static size_t write_cb(void *ptr, size_t size, size_t nmemb, void *ud)
     memcpy(b->data + b->len, ptr, n);
     b->len += n;
     b->data[b->len] = '\0';
+    return n;
+}
+
+/* Keep the server's "message:" response header (NVD explains errors there). */
+static size_t header_cb(char *buf, size_t size, size_t nitems, void *ud)
+{
+    char *msg = ud;
+    size_t n = size * nitems;
+    if (n > 8 && strncasecmp(buf, "message:", 8) == 0) {
+        size_t start = 8, len;
+        while (start < n && (buf[start] == ' ' || buf[start] == '\t'))
+            start++;
+        len = n - start;
+        while (len && (buf[start + len - 1] == '\r' || buf[start + len - 1] == '\n'))
+            len--;
+        if (len > 300)
+            len = 300;
+        memcpy(msg, buf + start, len);
+        msg[len] = '\0';
+        text_sanitize(msg);
+    }
     return n;
 }
 
@@ -82,6 +105,7 @@ cJSON *http_get_json(CURL *curl, const char *url, const char *api_key,
         buf_t b = { NULL, 0 };
         long code = 0;
         CURLcode rc;
+        char srvmsg[320] = "";
 
         curl_easy_reset(curl);
         curl_easy_setopt(curl, CURLOPT_URL, url);
@@ -104,6 +128,8 @@ cJSON *http_get_json(CURL *curl, const char *url, const char *api_key,
         curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
         curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, progress_cb);
         curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+        curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, header_cb);
+        curl_easy_setopt(curl, CURLOPT_HEADERDATA, srvmsg);
 
         rc = curl_easy_perform(curl);
         if (rc == CURLE_OK)
@@ -118,6 +144,8 @@ cJSON *http_get_json(CURL *curl, const char *url, const char *api_key,
         }
         free(b.data);
 
+        if (rc == CURLE_OK && srvmsg[0])
+            fprintf(stderr, "  서버 응답 메시지: %s\n", srvmsg);
         if (rc == CURLE_ABORTED_BY_CALLBACK || g_interrupted) {
             fprintf(stderr, "중단했습니다.\n");
             break;
