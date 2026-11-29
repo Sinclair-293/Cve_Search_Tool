@@ -1,9 +1,7 @@
 
-made by AI 
-It is JUST BACK-UP
+#made by ai
 
-
-
+this code use nvd api
 
 # cve-tool
 
@@ -26,30 +24,11 @@ sudo make install      # /usr/local/bin/cve
 
 ## API 키
 
-```sh
-cve config set-key            # 키 입력 (화면에 표시되지 않음)
-cve config show               # 저장된 키 확인 (마스킹)
-cve config remove             # 삭제
-```
+###setting
+cve config set-key            # 키 입력 
+cve config show               # 저장된 키 확인
+cve config remove             # 저장된 키 삭제
 
-키 발급: https://nvd.nist.gov/developers/request-an-api-key — `~/.config/cve-tool/config` 에 권한 600으로 저장되며,
-환경변수 `NVD_API_KEY` 가 있으면 그 값이 우선합니다. 키 없이도 동작하지만 NVD 요청 한도가 낮습니다.
-(EPSS 는 키가 필요 없습니다.)
-
-## 대화형 셸 (msfconsole 방식)
-
-```
-$ cve
-cve > search -k openssl -s severity -n 5
-   # CVE ID           SCORE/SEVERITY  EPSS     PUBLISHED   경로  TYPE   DESCRIPTION
-   1 CVE-2024-xxxx      9.8 CRITICAL  12.34%   ...
-cve > info 1                 # 검색 결과 번호로 바로 보기
-cve > use 3                  # 3번 CVE 선택 (CVE-ID 도 가능: use CVE-2021-44228)
-cve(CVE-2024-xxxx) > info    # 선택한 CVE 정보 (다시 조회하지 않고 바로 표시)
-cve(CVE-2024-xxxx) > back    # 선택 해제
-cve > CVE-2021-44228         # = info CVE-2021-44228
-cve > exit
-```
 
 | 명령 | 설명 |
 |------|------|
@@ -87,23 +66,6 @@ cve > exit
 
 `info` 하나로 모든 정보를 보여줍니다. 각 섹션에 출처를 표시하며, 한 정보는 한 섹션에만 나옵니다.
 
-| 섹션 | 내용 | 출처 |
-|------|------|------|
-| 머리말 | 대표 위험도(가장 최신 CVSS 버전, NVD Primary 우선)와 그 출처, 벡터, 공개/수정일, Rejected 경고 | NVD |
-| 설명 | NVD 원문 | NVD |
-| **악용 점수** | EPSS 점수·백분위·기준일 / CISA KEV 등재 여부·등재일·조치 기한 / CVSS 악용성 하위 점수(v2 최대 10.0, v3.x 최대 3.9) / v3·v4 익스플로잇 성숙도(E), v4 자동화 가능성(AU) / **PoC·익스플로잇 링크** | FIRST, NVD |
-| 공격 분석 | CVSS 벡터 해석(버전별 공식 정의: v2 / v3.x / v4.0), 원인 CWE(MITRE 명칭)와 메모리 손상 계열 개념, 설명문에서 일치한 표현(원문 그대로) | CVSS 정의, NVD |
-| 대상 / 공격자 | 취약한 OS·소프트웨어·하드웨어와 버전 범위, 함께 있어야 하는 플랫폼, 설명문에 언급된 OS(원문 표기), CVSS 기준 공격자 위치·필요 권한·피해자 행동 | NVD CPE, CVSS 정의 |
-| 추가 정보 | 분석 상태, CVE 등록 기관, CVE 태그, 버전·기관별 모든 CVSS 점수, NVD 분석가 의견, NVD 태그별 참고 링크(출처 자동 분류), 조사용 링크 | NVD |
-
-### PoC / 익스플로잇 링크
-
-[악용 점수] 섹션에 다음을 모아 보여줍니다.
-- NVD 참고 링크 중 **코드 호스팅·익스플로잇 사이트**(Exploit-DB, GitHub, GitLab, Bitbucket, Packet Storm, Metasploit/Rapid7, Seclists, Openwall, huntr) 또는 **NVD가 `Exploit` 태그를 단 링크**
-- 각 링크에 출처 라벨, NVD가 Exploit 태그를 단 경우 `[NVD:Exploit]` 표시
-- 검색 링크: Exploit-DB, GitHub, Metasploit(Rapid7), Nuclei 템플릿
-
-분류는 **URL의 호스트만 보고** 판단하므로 정확합니다. 다만 링크가 실제 작동하는 PoC인지는 보장하지 않으며, 코드는 반드시 출처에서 직접 확인해야 합니다. YouTube·블로그처럼 코드가 아닌 링크는 PoC 섹션에서 빼고 일반 참고 링크로 둡니다.
 
 ### 악용 점수 읽는 법
 
@@ -115,32 +77,4 @@ cve > exit
 | CVSS 악용성 하위 점수 | 공격 조건(AV/AC/PR/UI 등)으로 계산한 값 | 실제 악용 여부와 무관, v4 에는 없음 |
 | 익스플로잇 성숙도(E) | 벡터에 포함된 경우에만 표시 | NVD 벡터에는 보통 없음 |
 
-EPSS 정의와 API 형식은 FIRST 문서(https://www.first.org/epss)에서 확인할 수 있습니다.
 
-### 정확성 원칙
-- CVSS 버전마다 같은 글자의 의미가 다른 것을 구분합니다 (v3 `S` = 범위, v4 `S` = 안전(Safety); v4 `AC:H` = ASLR/DEP 등 보안 기법 우회 필요).
-- CPE 버전 `*` 는 `모든 버전(*)`, `-` 는 `버전 구분 없음(-)`. 제품명은 알려진 이름만 다듬고 나머지는 CPE 표기 그대로.
-- 설명문 단어 일치·OS 언급은 원문 그대로 보여주고 "원문 확인" 안내를 붙입니다 (사실로 단정하지 않음).
-- CVE/NVD 에는 "공격자 OS" 항목이 없으므로 만들어내지 않습니다.
-- EPSS 응답은 CVE ID 일치, 0~1 범위, 날짜 형식을 검증하고, 어긋나면 표시하지 않습니다.
-
-## 보안
-
-외부(NVD/CNA) 데이터를 다루는 도구이므로 다음을 적용했습니다.
-
-- **터미널 이스케이프 차단**: 설명·링크 등 모든 외부 문자열에서 제어 문자(C0, DEL, C1), 잘못된 UTF-8, 양방향(bidi) 재배열 문자를 제거
-- **API 키 보호**: 리다이렉트를 따라가지 않음(커스텀 헤더 유출 방지), HTTP(S) 외 프로토콜 차단, TLS 검증 강제, 키 형식 검증(헤더 CRLF 인젝션 방지)
-- **설정 파일**: 디렉터리 0700 / 파일 0600, 심볼릭 링크를 따라가지 않는 임시 파일(`O_EXCL|O_NOFOLLOW`) 후 원자적 rename
-- **메모리 안전**: 모든 문자열 누적을 경계 검사 함수로 처리, 응답 크기 제한(256MiB), 수집 건수 상한
-- **빌드 하드닝**: `-D_FORTIFY_SOURCE=2 -fstack-protector-strong -fPIE -pie -Wl,-z,relro,-z,now`
-- 테스트: AddressSanitizer/UBSan, `_FORTIFY_SOURCE=3`, `gcc -fanalyzer`, cppcheck 로 검사
-
-## 테스트
-
-네트워크 없이 로컬 mock 서버(NVD + EPSS 형식, Python 3)로 테스트합니다.
-
-```sh
-make test
-```
-
-`CVE_API_URL`, `CVE_EPSS_URL` 환경변수로 API 주소를 바꿀 수 있습니다(테스트용).
