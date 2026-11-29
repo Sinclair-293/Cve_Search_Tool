@@ -4,13 +4,21 @@
 Usage: python3 mock_nvd.py <port>
 Requests with header "apiKey: bad-key-0000" get HTTP 404 (like NVD for invalid keys).
 """
-import json, sys
+import json, os, sys
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import urlparse, parse_qs
 
 NOW = datetime.now(timezone.utc).replace(tzinfo=None)
 SEV = [(9.8, "CRITICAL"), (7.5, "HIGH"), (5.3, "MEDIUM"), (3.1, "LOW")]
+VECTORS = ["CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+           "CVSS:3.1/AV:N/AC:L/PR:L/UI:R/S:C/C:L/I:L/A:N",
+           "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+           "CVSS:3.1/AV:A/AC:H/PR:N/UI:N/S:U/C:N/I:N/A:H",
+           "CVSS:3.1/AV:P/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"]
+CWES = ["CWE-120", "CWE-94", "CWE-416", "CWE-89", "CWE-843"]
+VENDORS = [("openssl", "openssl"), ("apache", "http_server"), ("linux", "linux_kernel"),
+           ("wordpress", "wordpress"), ("google", "chrome")]
 WORDS = ["openssl buffer overflow", "apache remote code execution", "linux kernel use-after-free",
          "wordpress plugin sql injection", "chrome v8 type confusion"]
 
@@ -24,15 +32,28 @@ def make(i):
         "descriptions": [{"lang": "en", "value": f"Mock {WORDS[i % 5]} vulnerability number {i}. "
                           "An attacker could exploit this issue to gain elevated privileges."}],
         "metrics": {}, "references": [{"url": f"https://example.com/advisory/{i}"}],
-        "weaknesses": [{"description": [{"lang": "en", "value": "CWE-787"}]}],
+        "weaknesses": [{"description": [{"lang": "en", "value": CWES[i % 5]}]}],
+        "configurations": [{"nodes": [{"operator": "OR", "cpeMatch": [
+            {"vulnerable": True, "criteria": f"cpe:2.3:a:{VENDORS[i % 5][0]}:{VENDORS[i % 5][1]}:*:*:*:*:*:*:*:*",
+             "versionStartIncluding": "2.0", "versionEndExcluding": f"2.{i % 9 + 1}.0"},
+            {"vulnerable": True, "criteria": f"cpe:2.3:a:{VENDORS[i % 5][0]}:{VENDORS[i % 5][1]}:1.{i % 7}:*:*:*:*:*:*:*"},
+            {"vulnerable": False, "criteria": "cpe:2.3:o:microsoft:windows:-:*:*:*:*:*:*:*"}]}]}],
     }
     if i % 11 != 10:  # some CVEs are not yet scored
         cve["metrics"]["cvssMetricV31"] = [{"type": "Primary", "cvssData": {
             "version": "3.1", "baseScore": score, "baseSeverity": sev,
-            "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}}]
+            "vectorString": VECTORS[i % 5]}}]
     return cve
 
 DB = sorted((make(i) for i in range(400)), key=lambda c: c["published"])  # oldest first, like NVD
+WINDOW_REQUESTS = 0  # after the first date-window request, a "new" CVE gets published
+
+def publish_new():
+    c = make(0)
+    c["id"] = "CVE-2026-99999"
+    c["published"] = (datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=30)).strftime("%Y-%m-%dT%H:%M:%S.000")
+    c["descriptions"][0]["value"] = "Freshly published remote code execution in mock router firmware."
+    DB.append(c)
 
 def parse_t(s):
     return datetime.strptime(s[:19], "%Y-%m-%dT%H:%M:%S")
@@ -54,7 +75,11 @@ class H(BaseHTTPRequestHandler):
         if "cvssV3Severity" in q:
             rows = [c for c in rows if c["metrics"].get("cvssMetricV31", [{}])[0]
                     .get("cvssData", {}).get("baseSeverity") == q["cvssV3Severity"]]
+        global WINDOW_REQUESTS
         if "pubStartDate" in q:
+            WINDOW_REQUESTS += 1
+            if WINDOW_REQUESTS == 2 and os.environ.get("MOCK_PUBLISH_NEW"):
+                publish_new()
             s, e = parse_t(q["pubStartDate"]), parse_t(q["pubEndDate"])
             if (e - s).days > 120:
                 self.send_response(404); self.end_headers(); return

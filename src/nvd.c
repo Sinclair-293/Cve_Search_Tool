@@ -53,6 +53,9 @@ static void cve_free(cve_t *c)
     for (i = 0; i < c->ncwes; i++)
         free(c->cwes[i]);
     free(c->cwes);
+    for (i = 0; i < c->nproducts; i++)
+        free(c->products[i]);
+    free(c->products);
 }
 
 void cve_list_free(cve_list_t *list)
@@ -137,6 +140,89 @@ static void parse_metrics(const cJSON *metrics, cve_t *c)
     }
 }
 
+#define MAX_PRODUCTS 30
+
+static void add_unique(char ***arr, size_t *n, const char *val)
+{
+    size_t k;
+    char **p;
+    for (k = 0; k < *n; k++)
+        if (strcmp((*arr)[k], val) == 0)
+            return;
+    p = realloc(*arr, (*n + 1) * sizeof *p);
+    if (!p)
+        return;
+    *arr = p;
+    (*arr)[(*n)++] = xstrdup(val);
+}
+
+/* "cpe:2.3:a:apache:log4j:2.14.1:*:..." -> field idx (0-based after "cpe:2.3:") */
+static void cpe_field(const char *cpe, int idx, char *out, size_t len)
+{
+    const char *p = cpe;
+    int f = 0;
+    size_t o = 0;
+
+    out[0] = '\0';
+    if (strncmp(p, "cpe:2.3:", 8) != 0)
+        return;
+    p += 8;
+    while (*p && f < idx) {
+        if (*p == '\\' && p[1]) {
+            p += 2;
+            continue;
+        }
+        if (*p == ':')
+            f++;
+        p++;
+    }
+    while (*p && *p != ':' && o + 1 < len) {
+        if (*p == '\\' && p[1])
+            p++;
+        out[o++] = (*p == '_') ? ' ' : *p;
+        p++;
+    }
+    out[o] = '\0';
+}
+
+static void parse_products(const cJSON *configs, cve_t *c)
+{
+    const cJSON *cfg, *node, *m;
+
+    cJSON_ArrayForEach(cfg, configs) {
+        cJSON_ArrayForEach(node, cJSON_GetObjectItemCaseSensitive(cfg, "nodes")) {
+            cJSON_ArrayForEach(m, cJSON_GetObjectItemCaseSensitive(node, "cpeMatch")) {
+                const cJSON *vul = cJSON_GetObjectItemCaseSensitive(m, "vulnerable");
+                const char *crit = jstr(m, "criteria");
+                const char *si = jstr(m, "versionStartIncluding");
+                const char *se = jstr(m, "versionStartExcluding");
+                const char *ei = jstr(m, "versionEndIncluding");
+                const char *ee = jstr(m, "versionEndExcluding");
+                char vendor[64], product[96], ver[64], range[200], line[400];
+
+                if (!crit || !cJSON_IsTrue(vul) || c->nproducts >= MAX_PRODUCTS)
+                    continue;
+                cpe_field(crit, 1, vendor, sizeof vendor);
+                cpe_field(crit, 2, product, sizeof product);
+                cpe_field(crit, 3, ver, sizeof ver);
+                range[0] = '\0';
+                if (si || se || ei || ee) {
+                    snprintf(range, sizeof range, "%s%s%s%s%s",
+                             si ? si : se ? se : "", si ? " 이상" : se ? " 초과" : "",
+                             (si || se) && (ei || ee) ? " ~ " : "",
+                             ei ? ei : ee ? ee : "", ei ? " 이하" : ee ? " 미만" : "");
+                } else if (ver[0] && strcmp(ver, "*") != 0 && strcmp(ver, "-") != 0) {
+                    snprintf(range, sizeof range, "%s", ver);
+                } else {
+                    snprintf(range, sizeof range, "전체 버전");
+                }
+                snprintf(line, sizeof line, "%s %s (%s)", vendor, product, range);
+                add_unique(&c->products, &c->nproducts, line);
+            }
+        }
+    }
+}
+
 static int parse_cve(const cJSON *cvej, cve_t *c)
 {
     const cJSON *descs, *d, *refs, *r, *weak, *w;
@@ -175,6 +261,8 @@ static int parse_cve(const cJSON *cvej, cve_t *c)
                 c->refs[c->nrefs++] = xstrdup(url);
         }
     }
+
+    parse_products(cJSON_GetObjectItemCaseSensitive(cvej, "configurations"), c);
 
     weak = cJSON_GetObjectItemCaseSensitive(cvej, "weaknesses");
     cJSON_ArrayForEach(w, weak) {
@@ -381,13 +469,11 @@ int nvd_fetch(const nvd_query_t *q, cve_list_t *out)
         return -1;
     }
 
-    if (q->cve_id || q->days <= 0) {
-        rc = fetch_window(curl, q, NULL, NULL, out, q->max_fetch, &first_req);
-    } else {
+    if (!q->cve_id && (q->days > 0 || q->since > 0)) {
         /* split into <=120 day windows, newest first */
         time_t now = time(NULL);
         time_t end_t = now;
-        time_t limit = now - (time_t)q->days * 86400;
+        time_t limit = q->since > 0 ? q->since : now - (time_t)q->days * 86400;
 
         while (end_t > limit && (long)out->count < q->max_fetch) {
             char s[40], e[40];
@@ -402,6 +488,8 @@ int nvd_fetch(const nvd_query_t *q, cve_list_t *out)
             }
             end_t = start_t;
         }
+    } else {
+        rc = fetch_window(curl, q, NULL, NULL, out, q->max_fetch, &first_req);
     }
 
     curl_easy_cleanup(curl);

@@ -4,7 +4,7 @@ LDLIBS  := $(shell pkg-config --libs libcurl libcjson 2>/dev/null || echo -lcurl
 CPPFLAGS += $(shell pkg-config --cflags libcurl libcjson 2>/dev/null)
 PREFIX  ?= /usr/local
 
-SRC := src/main.c src/config.c src/nvd.c
+SRC := src/main.c src/config.c src/nvd.c src/analysis.c
 OBJ := $(SRC:.c=.o)
 BIN := cve
 
@@ -13,7 +13,7 @@ all: $(BIN)
 $(BIN): $(OBJ)
 	$(CC) $(CFLAGS) -o $@ $(OBJ) $(LDFLAGS) $(LDLIBS)
 
-src/%.o: src/%.c src/config.h src/nvd.h
+src/%.o: src/%.c src/config.h src/nvd.h src/analysis.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
 install: $(BIN)

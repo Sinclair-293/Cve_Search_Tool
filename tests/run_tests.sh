@@ -38,13 +38,39 @@ check "level filter only"    "0"                     sh -c "$BIN search -l high 
 check "days window"          "총 103건"               $BIN search -d 30
 check "days > 120 split"     "총 400건"               $BIN search -d 200 -n 1
 check "all-time newest tail" "CVE-2026-10000"        sh -c "$BIN search -d 0 -m 10 -n 1 | sed -n 3p"
-check "show detail"          "CWE-787"               $BIN show cve-2026-10005
+check "show detail"          "CWE-120"               $BIN show cve-2026-10005
+check "show attack path"     "네트워크 (인터넷 등 원격에서 공격 가능)" $BIN show CVE-2026-10005
+check "show summary"         "원격의 공격자가 인증 없이, 사용자 개입 없이" $BIN show CVE-2026-10005
+check "show cwe korean"      "고전적 버퍼 오버플로"   $BIN show CVE-2026-10005
+check "show products"        "openssl openssl (2.0 이상 ~ 2.6.0 미만)" $BIN show CVE-2026-10005
+check "show product version" "openssl openssl (1.5)" $BIN show CVE-2026-10005
+check "non-vulnerable cpe hidden" "0"                sh -c "$BIN show CVE-2026-10005 | grep -c windows"
+check "local vector"         "로컬 접근 권한이 있는 공격자가 일반 사용자 권한으로" $BIN show CVE-2026-10002
+check "user interaction"     "링크 클릭"             $BIN show CVE-2026-10001
+check "scope changed"        "변경됨"                $BIN show CVE-2026-10001
+check "unscored"             "CVSS 미분석"           $BIN show CVE-2026-10010
+check "table path column"    "원격"                  sh -c "$BIN search -n 1 | sed -n 3p"
+check "table type column"    "Overflow"              sh -c "$BIN search -n 1 | sed -n 3p"
+check "table rce tag"        "RCE"                   sh -c "$BIN search -k apache -n 1 | sed -n 3p"
 check "show not found"       "찾을 수 없습니다"        $BIN show CVE-1999-0001
 check "verbose"              "CVSS v3.1"             $BIN search -n 1 -v
+check "verbose analysis"     "공격 복잡도"           $BIN search -n 1 -v
+check "watch once"           "새 CVE 발견"           $BIN watch --once --since 24
+check "watch summary line"   "└ "                    $BIN watch --once --since 24
+check "watch since 0"        "기존 CVE 기록 완료"     $BIN watch --once --since 0
+check "watch log"            "CVE-2026-10000"        sh -c "$BIN watch --once -o $TMP/w.log >/dev/null; cat $TMP/w.log"
 check "bad sort"             "latest 또는 severity"  $BIN search -s foo
 check "korean sort alias"    "위험도순"               $BIN search -s 위험도순 -n 1
 check "invalid key error"    "HTTP 404"              env NVD_API_KEY=bad-key-0000 $BIN search -n 1
 check "remove key"           "삭제했습니다"            $BIN config remove
 
+# watch detects a CVE published between polls (separate mock instance)
+kill $PID 2>/dev/null; sleep 0.5
+MOCK_PUBLISH_NEW=1 python3 tests/mock_nvd.py "$PORT" & PID=$!
+sleep 1
+$BIN watch --since 0 --polls 2 -i 5 > "$TMP/watch.out" 2>&1
+check "watch new between polls" "CVE-2026-99999"     cat "$TMP/watch.out"
+check "watch baseline not shown" "0"                 sh -c "grep -c '^CVE-2026-1' '$TMP/watch.out'"
+check "watch shows once"     "1"                     sh -c "grep -c '^CVE-2026-99999' '$TMP/watch.out'"
 echo "---- $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
