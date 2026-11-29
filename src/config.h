@@ -13,6 +13,9 @@ int config_save_key(const char *key);
  * Returns 0 if a key was found and copied into buf. */
 int config_load_key(char *buf, size_t len);
 
+/* 1 if key looks like an NVD API key (8-128 chars of [A-Za-z0-9_-]). */
+int config_valid_key(const char *key);
+
 /* Delete the config file. Returns 0 on success. */
 int config_remove(void);
 

@@ -67,7 +67,56 @@ def special():
                 "baseScore": 8.8, "baseSeverity": "HIGH",
                 "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H"}}]},
             "weaknesses": [], "references": []}
-    return [win, desc]
+    long_os = {"id": "CVE-2025-20003", "published": old, "lastModified": old,
+               "descriptions": [{"lang": "en", "value": "Local issue.\x1b]0;PWNED\x07\x1b[2J\x1b[31mfake\u009b31m text"}],
+               "metrics": {"cvssMetricV31": [{"type": "Primary", "cvssData": {"version": "3.1",
+                   "baseScore": 7.8, "baseSeverity": "HIGH",
+                   "vectorString": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H"}}]},
+               "weaknesses": [], "references": [],
+               "configurations": [{"nodes": [{"operator": "OR", "cpeMatch": [
+                   {"vulnerable": True, "criteria": f"cpe:2.3:o:{'v' * 63}:{'p' * 94 + str(n)}:*:*:*:*:*:*:*:*"}
+                   for n in range(6)]}]}]}
+    v4 = {"id": "CVE-2025-20004", "published": old, "lastModified": old,
+          "sourceIdentifier": "psirt@example.com", "vulnStatus": "Analyzed",
+          "cveTags": [{"sourceIdentifier": "cve@mitre.org", "tags": ["disputed"]}],
+          "cisaExploitAdd": "2025-02-10", "cisaActionDue": "2025-03-03",
+          "cisaRequiredAction": "Apply mitigations per vendor instructions.",
+          "cisaVulnerabilityName": "Example Router Heap Overflow",
+          "evaluatorComment": "Only affects builds with the debug interface enabled.",
+          "descriptions": [{"lang": "en", "value": "A heap-based buffer overflow in the web daemon allows remote code execution."}],
+          "metrics": {
+              "cvssMetricV40": [{"source": "psirt@example.com", "type": "Secondary", "cvssData": {
+                  "version": "4.0", "baseScore": 9.3, "baseSeverity": "CRITICAL",
+                  "vectorString": "CVSS:4.0/AV:N/AC:H/AT:P/PR:N/UI:P/VC:H/VI:H/VA:H/SC:L/SI:N/SA:N/E:A/S:X/AU:Y/R:X/V:X/RE:X/U:X"}}],
+              "cvssMetricV31": [
+                  {"source": "psirt@example.com", "type": "Secondary", "exploitabilityScore": 3.9, "impactScore": 5.9,
+                   "cvssData": {"version": "3.1", "baseScore": 9.8, "baseSeverity": "CRITICAL",
+                                "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}},
+                  {"source": "nvd@nist.gov", "type": "Primary", "exploitabilityScore": 2.2, "impactScore": 5.9,
+                   "cvssData": {"version": "3.1", "baseScore": 8.1, "baseSeverity": "HIGH",
+                                "vectorString": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H"}}],
+              "cvssMetricV2": [{"source": "nvd@nist.gov", "type": "Primary", "baseSeverity": "HIGH",
+                                "exploitabilityScore": 10.0, "impactScore": 6.4,
+                                "cvssData": {"version": "2.0", "baseScore": 7.5,
+                                             "vectorString": "AV:N/AC:L/Au:N/C:P/I:P/A:P"}}]},
+          "weaknesses": [{"source": "nvd@nist.gov", "type": "Primary",
+                          "description": [{"lang": "en", "value": "CWE-122"}, {"lang": "en", "value": "NVD-CWE-noinfo"}]}],
+          "references": [
+              {"url": "https://example.com/poc", "tags": ["Exploit", "Third Party Advisory"]},
+              {"url": "https://example.com/patch", "tags": ["Patch", "Vendor Advisory"]},
+              {"url": "https://example.com/blog"}],
+          "configurations": [{"operator": "AND", "nodes": [
+              {"operator": "OR", "cpeMatch": [{"vulnerable": True,
+                  "criteria": "cpe:2.3:o:examplecorp:router_firmware:1.2:sp1:*:*:*:*:*:*"}]},
+              {"operator": "OR", "cpeMatch": [{"vulnerable": False,
+                  "criteria": "cpe:2.3:h:examplecorp:rt-100:-:*:*:*:*:*:*:*"}]}]}]}
+    v2only = {"id": "CVE-2010-0001", "published": old, "lastModified": old, "vulnStatus": "Modified",
+              "descriptions": [{"lang": "en", "value": "Old local bug."}],
+              "metrics": {"cvssMetricV2": [{"source": "nvd@nist.gov", "type": "Primary", "baseSeverity": "MEDIUM",
+                                            "cvssData": {"version": "2.0", "baseScore": 4.6,
+                                                         "vectorString": "AV:L/AC:M/Au:S/C:C/I:N/A:N"}}]},
+              "weaknesses": [], "references": []}
+    return [win, desc, long_os, v4, v2only]
 
 DB = sorted([make(i) for i in range(400)] + special(), key=lambda c: c["published"])  # oldest first, like NVD
 WINDOW_REQUESTS = 0  # after the first date-window request, a "new" CVE gets published

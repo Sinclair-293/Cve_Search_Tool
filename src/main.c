@@ -16,7 +16,7 @@
 #include <termios.h>
 #include <unistd.h>
 
-#define CVE_TOOL_VERSION "1.0.0"
+#define CVE_TOOL_VERSION "1.1.0"
 
 /* ---------- colors ---------- */
 
@@ -42,10 +42,14 @@ static int term_width(void)
 {
     struct winsize ws;
     const char *cols = getenv("COLUMNS");
-    if (cols && atoi(cols) > 20)
-        return atoi(cols);
+    if (cols && *cols) {
+        char *end;
+        long v = strtol(cols, &end, 10);
+        if (*end == '\0' && v > 20)
+            return v > 1000 ? 1000 : (int)v;
+    }
     if (isatty(STDOUT_FILENO) && ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 20)
-        return ws.ws_col;
+        return ws.ws_col > 1000 ? 1000 : ws.ws_col;
     return 120;
 }
 
@@ -61,7 +65,7 @@ static void usage_main(void)
         "  cve config remove              저장된 API 키 삭제\n"
         "  cve search [옵션] [키워드...]   CVE 검색\n"
         "  cve show <CVE-ID>              특정 CVE 상세 정보 + 공격 경로 분석\n"
-        "  cve <CVE-ID> -info             대상(피해) OS·버전, 공격자(가해) 환경까지 표시\n"
+        "  cve <CVE-ID> -info             대상 OS·버전, 공격자 조건, KEV, 전체 CVSS, 익스플로잇 링크\n"
         "  cve watch [옵션] [키워드...]    새 CVE 실시간 감시 (주기적으로 확인)\n"
         "  cve help                       도움말\n\n"
         "검색 옵션:\n"
@@ -79,7 +83,8 @@ static void usage_main(void)
         "  -b, --bell              새 CVE 발견 시 터미널 알림음\n"
         "  -o, --log <파일>        새 CVE를 파일에 기록\n"
         "      --once              한 번만 확인하고 종료 (cron 용)\n\n"
-        "표 항목: 경로 = 공격 경로(원격/인접/로컬/물리), TYPE = 공격 유형(RCE, SQLi, XSS ...)\n\n"
+        "표 항목: 경로 = CVSS 공격 경로(원격/인접/로컬/물리), TYPE = NVD CWE 기준 유형\n"
+        "         (* 표시 = CWE가 없어 설명문 단어 일치로 표시한 것)\n\n"
         "예시:\n"
         "  cve config set-key 1234abcd-....\n"
         "  cve search                          # 최근 30일 최신 CVE 20개\n"
@@ -96,16 +101,33 @@ static void usage_main(void)
 
 /* ---------- config command ---------- */
 
+static struct termios saved_tty;
+static volatile sig_atomic_t tty_saved = 0;
+
+static void restore_tty_and_exit(int sig)
+{
+    if (tty_saved)
+        tcsetattr(STDIN_FILENO, TCSAFLUSH, &saved_tty); /* async-signal-safe */
+    if (write(STDERR_FILENO, "\n", 1) < 0) { /* nothing else to do */ }
+    _exit(128 + sig);
+}
+
 static int read_hidden(const char *prompt, char *buf, size_t len)
 {
-    struct termios old, noecho;
+    struct termios noecho;
+    struct sigaction sa, old_int, old_term;
     int tty = isatty(STDIN_FILENO);
     size_t n;
 
     fputs(prompt, stderr);
     fflush(stderr);
-    if (tty && tcgetattr(STDIN_FILENO, &old) == 0) {
-        noecho = old;
+    if (tty && tcgetattr(STDIN_FILENO, &saved_tty) == 0) {
+        memset(&sa, 0, sizeof sa);
+        sa.sa_handler = restore_tty_and_exit;
+        sigaction(SIGINT, &sa, &old_int);
+        sigaction(SIGTERM, &sa, &old_term);
+        tty_saved = 1;
+        noecho = saved_tty;
         noecho.c_lflag &= ~(tcflag_t)ECHO;
         tcsetattr(STDIN_FILENO, TCSAFLUSH, &noecho);
     } else {
@@ -114,24 +136,16 @@ static int read_hidden(const char *prompt, char *buf, size_t len)
     if (!fgets(buf, (int)len, stdin))
         buf[0] = '\0';
     if (tty) {
-        tcsetattr(STDIN_FILENO, TCSAFLUSH, &old);
+        tcsetattr(STDIN_FILENO, TCSAFLUSH, &saved_tty);
+        tty_saved = 0;
+        sigaction(SIGINT, &old_int, NULL);
+        sigaction(SIGTERM, &old_term, NULL);
         fputc('\n', stderr);
     }
     n = strlen(buf);
     while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r' || buf[n - 1] == ' '))
         buf[--n] = '\0';
     return n > 0 ? 0 : -1;
-}
-
-static int valid_key(const char *k)
-{
-    size_t n = strlen(k);
-    if (n < 8 || n > 128)
-        return 0;
-    for (; *k; k++)
-        if (!(isalnum((unsigned char)*k) || *k == '-' || *k == '_'))
-            return 0;
-    return 1;
 }
 
 static int cmd_config(int argc, char **argv)
@@ -149,12 +163,12 @@ static int cmd_config(int argc, char **argv)
             fprintf(stderr, "오류: API 키가 입력되지 않았습니다.\n");
             return 1;
         }
-        if (!valid_key(key)) {
+        if (!config_valid_key(key)) {
             fprintf(stderr, "오류: 올바르지 않은 API 키 형식입니다.\n");
             return 1;
         }
         if (config_save_key(key) != 0) {
-            perror("오류: 설정 파일 저장 실패");
+            perror("오류: 설정 파일 저장 실패 (설정 디렉터리 권한/소유자 확인)");
             return 1;
         }
         config_path(path, sizeof path);
@@ -207,41 +221,55 @@ static int cmp_severity(const void *a, const void *b)
 
 /* ---------- output ---------- */
 
-/* Copy at most `max` display columns of UTF-8 text, collapsing whitespace. */
+/* Copy at most `max` display columns of (already sanitized) UTF-8 text,
+ * collapsing whitespace; "..." marks truncation and never splits a character. */
 static void clip_utf8(const char *src, char *dst, size_t dstlen, int max)
 {
-    size_t o = 0;
-    int cols = 0, space = 0;
     const unsigned char *s = (const unsigned char *)src;
+    size_t o = 0, cut = 0;      /* cut: byte offset where "..." would go */
+    int cols = 0, space = 0, cut_cols = 0;
 
-    while (*s && o + 5 < dstlen) {
-        int clen = 1, w = 1;
-        if (*s == '\n' || *s == '\r' || *s == '\t' || *s == ' ') {
+    if (dstlen < 8 || max < 4) {
+        if (dstlen)
+            dst[0] = '\0';
+        return;
+    }
+    while (*s) {
+        size_t clen = 1, k;
+        int w = 1;
+        if (*s == ' ') {
             space = 1;
             s++;
             continue;
         }
-        if (space && o > 0) {
-            if (cols + 1 > max)
-                break;
-            dst[o++] = ' ';
-            cols++;
-        }
-        space = 0;
         if (*s >= 0xF0) clen = 4, w = 2;
-        else if (*s >= 0xE0) clen = 3, w = 2;
+        else if (*s >= 0xE0) clen = 3, w = (*s == 0xE2) ? 1 : 2;
         else if (*s >= 0xC0) clen = 2;
-        if (max > 0 && cols + w > max) {
-            if (o >= 3) {
-                dst[o - 1] = '.';
-                dst[o - 2] = '.';
-                dst[o - 3] = '.';
+        for (k = 1; k < clen; k++)
+            if (!s[k]) { clen = k; break; }
+        if (space && o > 0)
+            w += 1;
+        if (cols + w > max || o + clen + 2 >= dstlen) {
+            /* back off to make room for "..." (3 columns) */
+            o = cut;
+            cols = cut_cols;
+            if (o + 4 <= dstlen) {
+                memcpy(dst + o, "...", 3);
+                o += 3;
             }
             break;
         }
-        while (clen-- && *s)
-            dst[o++] = (char)*s++;
+        if (space && o > 0)
+            dst[o++] = ' ';
+        space = 0;
+        memcpy(dst + o, s, clen);
+        o += clen;
+        s += clen;
         cols += w;
+        if (cols <= max - 3) {
+            cut = o;
+            cut_cols = cols;
+        }
     }
     dst[o] = '\0';
 }
@@ -289,7 +317,9 @@ static void print_score(const cve_t *c)
     printf("%s %4.1f %-8s%s", sev_color(c->severity), c->score, sev, C_RESET);
 }
 
-#define COLS_FIXED (16 + 1 + 15 + 1 + 10 + 2 + 4 + 2 + 10 + 2)
+#define COLS_FIXED (16 + 1 + 15 + 1 + 10 + 2 + 4 + 2 + 12 + 2)
+
+static int table_has_guess = 0;
 
 static void print_row(const cve_t *c, int desc_w)
 {
@@ -297,8 +327,15 @@ static void print_row(const cve_t *c, int desc_w)
     printf("%s%-16s%s ", C_CYAN, c->id, C_RESET);
     print_score(c);
     printf(" %-10.10s  ", c->published);
-    analysis_print_pad(analysis_vector_short(c), 4);
-    printf("  %-10.10s  ", analysis_type_tag(c));
+    {
+        int guess = 0;
+        char tag[16];
+        const char *t = analysis_type_tag(c, &guess);
+        snprintf(tag, sizeof tag, "%.10s%s", t, guess ? "*" : "");
+        table_has_guess |= guess;
+        analysis_print_pad(analysis_vector_short(c), 4);
+        printf("  %-12s  ", tag);
+    }
     clip_utf8(c->description, buf, sizeof buf, desc_w);
     printf("%s\n", buf);
 }
@@ -313,12 +350,18 @@ static void print_verbose_body(const cve_t *c, int width)
     printf("    %shttps://nvd.nist.gov/vuln/detail/%s%s\n\n", C_DIM, c->id, C_RESET);
 }
 
+static void print_legend(void)
+{
+    printf("%s경로 = CVSS 공격 경로 / TYPE = NVD CWE 기준%s%s\n", C_DIM,
+           table_has_guess ? " (* = CWE 없음, 설명문 단어 일치로 표시)" : "", C_RESET);
+}
+
 static void print_header(int desc_w)
 {
     int i;
     printf("%s%-16s %-15s %-10s  ", C_BOLD, "CVE ID", "SCORE/SEVERITY", "PUBLISHED");
     analysis_print_pad("경로", 4);
-    printf("  %-10s  %s%s\n", "TYPE", "DESCRIPTION", C_RESET);
+    printf("  %-12s  %s%s\n", "TYPE", "DESCRIPTION", C_RESET);
     for (i = 0; i < COLS_FIXED + desc_w && i < 400; i++)
         putchar('-');
     putchar('\n');
@@ -336,52 +379,70 @@ static void print_table(const cve_list_t *l, size_t limit, int verbose)
     size_t i;
 
     print_header(desc_w);
+    table_has_guess = 0;
     for (i = 0; i < l->count && i < limit; i++) {
         print_row(&l->items[i], desc_w);
         if (verbose)
             print_verbose_body(&l->items[i], width);
     }
+    print_legend();
+}
+
+static void detail_line(const char *label, const char *value)
+{
+    printf("  ");
+    analysis_print_pad(label, 20);
+    printf(": %s\n", value);
 }
 
 static void print_detail(const cve_t *c, int info)
 {
     int width = term_width();
     size_t i;
+    char buf[700];
 
     printf("%s%s%s\n", C_BOLD, c->id, C_RESET);
+    if (strcmp(c->status, "Rejected") == 0)
+        printf("  %s※ 이 CVE는 거부(Rejected)된 항목입니다 - 유효한 취약점이 아닙니다.%s\n", C_BOLD, C_RESET);
     printf("  ");
-    analysis_print_pad("위험도", 18);
+    analysis_print_pad("위험도", 20);
     printf(": ");
     print_score(c);
+    if (c->score_source[0])
+        printf(" %s(CVSS v%s, %s)%s", C_DIM, c->cvss_version, c->score_source, C_RESET);
     printf("\n");
-    if (c->vector[0]) {
-        char label[32];
-        snprintf(label, sizeof label, "CVSS v%s", c->cvss_version);
-        printf("  ");
-        analysis_print_pad(label, 18);
-        printf(": %s\n", c->vector);
-    }
-    printf("  ");
-    analysis_print_pad("공개일", 18);
-    printf(": %.19s\n  ", c->published);
-    analysis_print_pad("최종 수정일", 18);
-    printf(": %.19s\n", c->modified);
-    printf("\n%s설명%s\n", C_BOLD, C_RESET);
+    if (c->vector[0])
+        detail_line("벡터", c->vector);
+    snprintf(buf, sizeof buf, "%.19s", c->published);
+    detail_line("공개일", buf);
+    snprintf(buf, sizeof buf, "%.19s", c->modified);
+    detail_line("최종 수정일", buf);
+    printf("\n%s설명%s (NVD 원문)\n", C_BOLD, C_RESET);
     print_wrapped(c->description, 2, width);
-    if (info) {
-        printf("\n%s대상 / 공격자 OS 정보%s\n", C_BOLD, C_RESET);
-        analysis_print_platform(c, 2);
-    }
+
     printf("\n%s공격 분석 (어떻게 발생하는가)%s\n", C_BOLD, C_RESET);
-    analysis_print(c, 2, info ? 0 : 30);
+    analysis_print(c, 2, info ? 0 : 10);
+
+    if (info) {
+        printf("\n%s대상 / 공격자 정보%s\n", C_BOLD, C_RESET);
+        analysis_print_platform(c, 2);
+        printf("\n%s추가 정보%s\n", C_BOLD, C_RESET);
+        analysis_print_info(c, 2);
+        return;
+    }
     if (c->nrefs) {
         printf("\n%s참고 링크%s\n", C_BOLD, C_RESET);
-        for (i = 0; i < c->nrefs && i < 15; i++)
-            printf("  - %s\n", c->refs[i]);
+        for (i = 0; i < c->nrefs && i < 15; i++) {
+            if (c->refs[i].tags && c->refs[i].tags[0])
+                printf("  - %s %s[%s]%s\n", c->refs[i].url, C_DIM, c->refs[i].tags, C_RESET);
+            else
+                printf("  - %s\n", c->refs[i].url);
+        }
         if (c->nrefs > 15)
             printf("  ... 외 %zu개\n", c->nrefs - 15);
     }
     printf("\n  https://nvd.nist.gov/vuln/detail/%s\n", c->id);
+    printf("  %s(대상 OS·공격자 조건·KEV·전체 점수·익스플로잇 링크: cve %s -info)%s\n", C_DIM, c->id, C_RESET);
 }
 
 /* ---------- search / show ---------- */
@@ -463,8 +524,8 @@ static int cmd_search(int argc, char **argv)
             break;
         }
         case 'd': days = parse_num(optarg, "--days", 0, 36500); break;
-        case 'n': limit = parse_num(optarg, "--limit", 1, 100000); break;
-        case 'm': max_fetch = parse_num(optarg, "--max-fetch", 1, 1000000); break;
+        case 'n': limit = parse_num(optarg, "--limit", 1, 10000); break;
+        case 'm': max_fetch = parse_num(optarg, "--max-fetch", 1, 50000); break;
         case 'v': verbose = 1; break;
         case 'C': use_color = 0; break;
         case 'h': usage_main(); return 0;
@@ -521,6 +582,18 @@ static int cmd_search(int argc, char **argv)
     return 0;
 }
 
+/* CVE-YYYY-NNNN... : 4-digit year, then 4 to 19 digits */
+static int valid_cve_id(const char *id)
+{
+    size_t i, n = strlen(id);
+    if (n < 13 || n > 28 || strncmp(id, "CVE-", 4) != 0 || id[8] != '-')
+        return 0;
+    for (i = 4; i < n; i++)
+        if (i != 8 && !isdigit((unsigned char)id[i]))
+            return 0;
+    return 1;
+}
+
 static int is_info_flag(const char *a)
 {
     return strcmp(a, "-info") == 0 || strcmp(a, "--info") == 0 || strcmp(a, "-I") == 0 ||
@@ -554,7 +627,7 @@ static int cmd_show(int argc, char **argv)
     }
     for (i = 0; id[i]; i++)
         id[i] = (char)toupper((unsigned char)id[i]);
-    if (strncmp(id, "CVE-", 4) != 0) {
+    if (!valid_cve_id(id)) {
         fprintf(stderr, "오류: CVE ID 형식이 아닙니다 (예: CVE-2021-44228)\n");
         return 1;
     }
@@ -637,8 +710,8 @@ static void log_cve(FILE *fp, const cve_t *c)
 
     now_str(ts, sizeof ts);
     analysis_summary(c, summary, sizeof summary);
-    fprintf(fp, "[%s] %s | %s %.1f | %s | %s | %s\n", ts, c->id, c->severity,
-            c->score < 0 ? 0.0 : c->score, analysis_vector_short(c), analysis_type_tag(c), summary);
+    fprintf(fp, "[%s] %s | %s %.1f | 경로:%s | CWE유형:%s | %s\n", ts, c->id, c->severity,
+            c->score < 0 ? 0.0 : c->score, analysis_vector_short(c), analysis_type_tag(c, NULL), summary);
     fprintf(fp, "    %s\n", c->description);
     for (i = 0; i < c->nproducts && i < 5; i++)
         fprintf(fp, "    제품: %s\n", c->products[i]);
@@ -776,6 +849,8 @@ static int cmd_watch(int argc, char **argv)
             }
             if (fresh) {
                 printf("%s  → %zu건%s\n", C_DIM, fresh, C_RESET);
+                print_legend();
+                table_has_guess = 0;
                 if (bell)
                     putchar('\a');
             } else {
@@ -804,7 +879,7 @@ static int cmd_watch(int argc, char **argv)
 
 int main(int argc, char **argv)
 {
-    int i;
+    int i, rc;
     const char *nc = getenv("NO_COLOR");
 
     use_color = isatty(STDOUT_FILENO) && !(nc && *nc);
@@ -823,15 +898,22 @@ int main(int argc, char **argv)
     }
     if (strcmp(argv[1], "config") == 0)
         return cmd_config(argc - 1, argv + 1);
+    if (nvd_global_init() != 0) {
+        fprintf(stderr, "오류: 네트워크 라이브러리 초기화 실패\n");
+        return 2;
+    }
     if (strcmp(argv[1], "search") == 0)
-        return cmd_search(argc - 1, argv + 1);
-    if (strcmp(argv[1], "show") == 0)
-        return cmd_show(argc - 1, argv + 1);
-    if (strncasecmp(argv[1], "CVE-", 4) == 0)       /* cve CVE-2024-1234 -info */
-        return cmd_show(argc, argv);
-    if (strcmp(argv[1], "watch") == 0)
-        return cmd_watch(argc - 1, argv + 1);
-
-    fprintf(stderr, "알 수 없는 명령: %s\n'cve help' 로 사용법을 확인하세요.\n", argv[1]);
-    return 1;
+        rc = cmd_search(argc - 1, argv + 1);
+    else if (strcmp(argv[1], "show") == 0)
+        rc = cmd_show(argc - 1, argv + 1);
+    else if (strncasecmp(argv[1], "CVE-", 4) == 0)  /* cve CVE-2024-1234 -info */
+        rc = cmd_show(argc, argv);
+    else if (strcmp(argv[1], "watch") == 0)
+        rc = cmd_watch(argc - 1, argv + 1);
+    else {
+        fprintf(stderr, "알 수 없는 명령: %s\n'cve help' 로 사용법을 확인하세요.\n", argv[1]);
+        rc = 1;
+    }
+    nvd_global_cleanup();
+    return rc;
 }

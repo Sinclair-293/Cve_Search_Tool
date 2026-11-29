@@ -1,5 +1,9 @@
 CC      ?= cc
-CFLAGS  ?= -O2 -Wall -Wextra -std=c99
+CFLAGS  ?= -O2 -Wall -Wextra -Wformat=2 -Wshadow -std=c99
+# hardening: FORTIFY, stack canaries, PIE, full RELRO
+CPPFLAGS += -D_FORTIFY_SOURCE=2
+CFLAGS  += -fstack-protector-strong -fPIE
+LDFLAGS += -pie -Wl,-z,relro,-z,now
 LDLIBS  := $(shell pkg-config --libs libcurl libcjson 2>/dev/null || echo -lcurl -lcjson)
 CPPFLAGS += $(shell pkg-config --cflags libcurl libcjson 2>/dev/null)
 PREFIX  ?= /usr/local
