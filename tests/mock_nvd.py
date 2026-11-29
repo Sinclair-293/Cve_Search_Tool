@@ -119,15 +119,6 @@ def special():
     return [win, desc, long_os, v4, v2only]
 
 DB = sorted([make(i) for i in range(400)] + special(), key=lambda c: c["published"])  # oldest first, like NVD
-WINDOW_REQUESTS = 0  # after the first date-window request, a "new" CVE gets published
-
-def publish_new():
-    c = make(0)
-    c["id"] = "CVE-2026-99999"
-    c["published"] = (datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=30)).strftime("%Y-%m-%dT%H:%M:%S.000")
-    c["descriptions"][0]["value"] = "Freshly published remote code execution in mock router firmware."
-    DB.append(c)
-
 def parse_t(s):
     return datetime.strptime(s[:19], "%Y-%m-%dT%H:%M:%S")
 
@@ -168,11 +159,7 @@ class H(BaseHTTPRequestHandler):
         if "cvssV3Severity" in q:
             rows = [c for c in rows if c["metrics"].get("cvssMetricV31", [{}])[0]
                     .get("cvssData", {}).get("baseSeverity") == q["cvssV3Severity"]]
-        global WINDOW_REQUESTS
         if "pubStartDate" in q:
-            WINDOW_REQUESTS += 1
-            if WINDOW_REQUESTS == 2 and os.environ.get("MOCK_PUBLISH_NEW"):
-                publish_new()
             s, e = parse_t(q["pubStartDate"]), parse_t(q["pubEndDate"])
             if (e - s).days > 120:
                 self.send_response(404); self.end_headers(); return

@@ -44,8 +44,6 @@ int main(int argc, char **argv)
         rc = cmd_info(argc - 1, argv + 1);
     else if (strncasecmp(argv[1], "CVE-", 4) == 0)        /* cve CVE-2024-1234 */
         rc = cmd_info(argc, argv);
-    else if (strcmp(argv[1], "watch") == 0)
-        rc = cmd_watch(argc - 1, argv + 1);
     else {
         fprintf(stderr, "알 수 없는 명령: %s\n'cve help' 로 사용법을 확인하세요.\n", argv[1]);
         rc = 1;

@@ -162,8 +162,6 @@ static int run_line(char *line)
         cmd_use(argc, argv);
     else if (strcmp(cmd, "back") == 0)
         clear_selection();
-    else if (strcmp(cmd, "watch") == 0)
-        cmd_watch(argc, argv);
     else if (strcmp(cmd, "config") == 0)
         cmd_config(argc, argv);
     else if (strcmp(cmd, "version") == 0)
@@ -203,7 +201,7 @@ static int shell_getc(FILE *in)
 }
 
 static const char *const COMMANDS[] = {
-    "search", "info", "use", "back", "watch", "config", "help", "clear", "version", "exit", "quit", NULL
+    "search", "info", "use", "back", "config", "help", "clear", "version", "exit", "quit", NULL
 };
 
 static char *cmd_generator(const char *text, int state)

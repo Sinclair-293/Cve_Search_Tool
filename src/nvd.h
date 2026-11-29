@@ -82,7 +82,6 @@ typedef struct {
     const char *cve_id;     /* exact CVE lookup, may be NULL */
     const char *severity;   /* CRITICAL/HIGH/MEDIUM/LOW, may be NULL */
     int days;               /* published within last N days (0 = no date filter) */
-    time_t since;           /* if > 0: published since this time (overrides days) */
     long max_fetch;         /* upper bound of records to download */
     int quiet;              /* suppress progress output */
 } nvd_query_t;

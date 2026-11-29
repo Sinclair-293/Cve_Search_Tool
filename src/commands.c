@@ -15,7 +15,6 @@
 #include <string.h>
 #include <strings.h>
 #include <termios.h>
-#include <time.h>
 #include <unistd.h>
 
 int use_color = 0;
@@ -54,7 +53,6 @@ void print_help(int shell)
     } else {
         printf("  cve <CVE-ID>                  'cve info <CVE-ID>' 와 같음\n");
     }
-    printf("  %swatch [옵션] [키워드...]      새 CVE 실시간 감시 (Ctrl+C 로 종료)\n", p);
     printf("  %sconfig set-key [API_KEY]     NVD API 키 저장 (생략 시 화면에 안 보이게 입력)\n", p);
     printf("  %sconfig show | remove         저장된 키 확인(마스킹) / 삭제\n", p);
     if (shell)
@@ -67,12 +65,6 @@ void print_help(int shell)
            "  -n, --limit <N>         표시 개수 (기본 20)\n"
            "  -m, --max-fetch <N>     정렬용 최대 수집 건수 (기본 5000)\n"
            "      --no-epss           EPSS 조회 생략\n"
-           "\nwatch 옵션: -k, -l 은 search 와 동일\n"
-           "  -i, --interval <초>     확인 주기 (기본 300)\n"
-           "      --since <시간>      시작 시 최근 N시간 표시 (기본 24, 0 = 표시 안 함)\n"
-           "  -c, --count <N>         N번 확인 후 종료 (--once = 1번)\n"
-           "  -b, --bell              새 CVE 발견 시 알림음\n"
-           "  -o, --log <파일>        새 CVE를 파일에 기록\n"
            "\n공통: --no-color, 환경변수 NVD_API_KEY (저장된 키보다 우선)\n"
            "API 키 발급: https://nvd.nist.gov/developers/request-an-api-key\n");
     if (shell)
@@ -420,11 +412,6 @@ static int cmp_severity(const void *a, const void *b)
     return cmp_latest(a, b);
 }
 
-static int cmp_oldest(const void *a, const void *b)
-{
-    return -cmp_latest(a, b);
-}
-
 /* ---------- search ---------- */
 
 int cmd_search(int argc, char **argv)
@@ -653,201 +640,4 @@ int cmd_info(int argc, char **argv)
     }
     cve_list_free(&list);
     return rc;
-}
-
-/* ---------- watch ---------- */
-
-typedef struct {
-    char (*ids)[32];
-    size_t count, cap;
-} seen_t;
-
-static int seen_has(const seen_t *s, const char *id)
-{
-    size_t i;
-    for (i = s->count; i-- > 0;)
-        if (strcmp(s->ids[i], id) == 0)
-            return 1;
-    return 0;
-}
-
-static void seen_add(seen_t *s, const char *id)
-{
-    if (s->count == s->cap) {
-        size_t nc = s->cap ? s->cap * 2 : 512;
-        void *p = realloc(s->ids, nc * sizeof *s->ids);
-        if (!p)
-            return;
-        s->ids = p;
-        s->cap = nc;
-    }
-    snprintf(s->ids[s->count++], 32, "%s", id);
-}
-
-static void now_str(char *buf, size_t len)
-{
-    time_t t = time(NULL);
-    struct tm tm;
-    localtime_r(&t, &tm);
-    strftime(buf, len, "%Y-%m-%d %H:%M:%S", &tm);
-}
-
-static void log_cve(FILE *fp, const cve_t *c)
-{
-    char ts[32], summary[600], name[260];
-    size_t i, n = 0;
-
-    now_str(ts, sizeof ts);
-    analysis_summary(c, summary, sizeof summary);
-    fprintf(fp, "[%s] %s | %s %.1f | 경로:%s | CWE유형:%s | %s\n", ts, c->id, c->severity,
-            c->score < 0 ? 0.0 : c->score, analysis_vector_short(c), analysis_type_tag(c, NULL), summary);
-    fprintf(fp, "    %s\n", c->description);
-    for (i = 0; i < c->ncpes && n < 5; i++) {
-        if (!c->cpes[i].vulnerable)
-            continue;
-        analysis_cpe_name(&c->cpes[i], name, sizeof name);
-        fprintf(fp, "    제품: %s (%s)\n", name, c->cpes[i].range);
-        n++;
-    }
-    fprintf(fp, "    https://nvd.nist.gov/vuln/detail/%s\n", c->id);
-    fflush(fp);
-}
-
-int cmd_watch(int argc, char **argv)
-{
-    static const struct option opts[] = {
-        { "keyword",  required_argument, NULL, 'k' },
-        { "level",    required_argument, NULL, 'l' },
-        { "severity", required_argument, NULL, 'l' },
-        { "interval", required_argument, NULL, 'i' },
-        { "since",    required_argument, NULL, 'S' },
-        { "count",    required_argument, NULL, 'c' },
-        { "once",     no_argument,       NULL, '1' },
-        { "bell",     no_argument,       NULL, 'b' },
-        { "log",      required_argument, NULL, 'o' },
-        { "no-color", no_argument,       NULL, 'C' },
-        { "help",     no_argument,       NULL, 'h' },
-        { NULL, 0, NULL, 0 }
-    };
-    char keyword[512] = "", key[256], level[16] = "", ts[32];
-    const char *log_path = NULL;
-    long interval = 300, since_h = 24, count = 0, poll_no = 0;
-    int bell = 0, opt, has_key;
-    FILE *logfp = NULL;
-    seen_t seen = { NULL, 0, 0 };
-    time_t last_check;
-    struct sigaction old_int, old_term;
-    table_t t = { 0, 0, 0 };
-
-    reset_getopt();
-    while ((opt = getopt_long(argc, argv, "k:l:i:c:bo:h", opts, NULL)) != -1) {
-        switch (opt) {
-        case 'k': snprintf(keyword, sizeof keyword, "%s", optarg); break;
-        case 'l': if (parse_level(optarg, level, sizeof level)) return 1; break;
-        case 'i': if (parse_num(optarg, "--interval", 5, 86400, &interval)) return 1; break;
-        case 'S': if (parse_num(optarg, "--since", 0, 2880, &since_h)) return 1; break;
-        case 'c': if (parse_num(optarg, "--count", 1, 1000000, &count)) return 1; break;
-        case '1': count = 1; break;
-        case 'b': bell = 1; break;
-        case 'o': log_path = optarg; break;
-        case 'C': use_color = 0; break;
-        case 'h': print_help(0); return 0;
-        default:
-            fprintf(stderr, "'help' 로 사용법을 확인하세요.\n");
-            return 1;
-        }
-    }
-    join_args(keyword, sizeof keyword, argc, argv, optind);
-    if (log_path) {
-        logfp = fopen(log_path, "a");
-        if (!logfp) {
-            perror("오류: 로그 파일을 열 수 없습니다");
-            return 1;
-        }
-    }
-    has_key = load_key_or_warn(key, sizeof key);
-    if (!has_key && interval < 60)
-        fprintf(stderr, "경고: API 키 없이 짧은 주기로 요청하면 NVD 에서 차단될 수 있습니다.\n");
-
-    g_interrupted = 0;
-    install_sigint(&old_int, &old_term);
-
-    printf("%sCVE 실시간 감시 시작%s  키워드=%s, 위험도=%s, 주기=%ld초%s\n", C_BOLD, C_RESET,
-           keyword[0] ? keyword : "(전체)", level[0] ? level : "전체", interval,
-           count == 1 ? "" : "  (Ctrl+C 로 종료)");
-    fflush(stdout);
-
-    last_check = time(NULL) - (since_h > 0 ? since_h : 24) * 3600;
-
-    while (!g_interrupted) {
-        nvd_query_t q;
-        cve_list_t list;
-        time_t started = time(NULL);
-        size_t k, fresh = 0;
-        int baseline_only = (poll_no == 0 && since_h == 0);
-        long s;
-
-        memset(&q, 0, sizeof q);
-        q.api_key = has_key ? key : NULL;
-        q.keyword = keyword[0] ? keyword : NULL;
-        q.severity = level[0] ? level : NULL;
-        q.since = last_check - 2 * 3600;   /* overlap: publish timestamps can lag */
-        q.max_fetch = 2000;
-        q.quiet = 1;
-
-        now_str(ts, sizeof ts);
-        if (nvd_fetch(&q, &list) != 0) {
-            if (!g_interrupted)
-                fprintf(stderr, "[%s] 조회 실패 - 다음 주기에 다시 시도합니다.\n", ts);
-        } else {
-            qsort(list.items, list.count, sizeof *list.items, cmp_oldest);
-            t.has_guess = 0;
-            for (k = 0; k < list.count; k++) {
-                const cve_t *c = &list.items[k];
-                char summary[600];
-                if (seen_has(&seen, c->id))
-                    continue;
-                seen_add(&seen, c->id);
-                if (baseline_only)
-                    continue;
-                if (fresh++ == 0) {
-                    printf("\n%s[%s] 새 CVE 발견%s\n", C_BOLD, ts, C_RESET);
-                    print_header(&t);
-                }
-                print_row(&t, 0, c, NULL);
-                analysis_summary(c, summary, sizeof summary);
-                printf("%s  └ %s%s\n", C_DIM, summary, C_RESET);
-                if (logfp)
-                    log_cve(logfp, c);
-            }
-            if (fresh) {
-                printf("%s  → %zu건 - 'info <CVE-ID>' 로 상세 보기%s\n", C_DIM, fresh, C_RESET);
-                print_legend(&t);
-                if (bell)
-                    putchar('\a');
-            } else {
-                printf("%s[%s] 새 CVE 없음%s%s\n", C_DIM, ts,
-                       baseline_only ? " (기존 CVE 기록 완료, 이제부터 새 CVE만 표시)" : "", C_RESET);
-            }
-            fflush(stdout);
-            last_check = started;
-        }
-        cve_list_free(&list);
-
-        poll_no++;
-        if (count && poll_no >= count)
-            break;
-        for (s = 0; s < interval && !g_interrupted; s++)
-            http_sleep_ms(1000);
-    }
-
-    if (g_interrupted)
-        printf("\n감시를 종료합니다.\n");
-    g_interrupted = 0;
-    sigaction(SIGINT, &old_int, NULL);
-    sigaction(SIGTERM, &old_term, NULL);
-    if (logfp)
-        fclose(logfp);
-    free(seen.ids);
-    return 0;
 }

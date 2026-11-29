@@ -48,7 +48,6 @@ cve > use 3                  # 3번 CVE 선택 (CVE-ID 도 가능: use CVE-2021-
 cve(CVE-2024-xxxx) > info    # 선택한 CVE 정보 (다시 조회하지 않고 바로 표시)
 cve(CVE-2024-xxxx) > back    # 선택 해제
 cve > CVE-2021-44228         # = info CVE-2021-44228
-cve > watch -l critical      # 감시 (Ctrl+C 로 셸로 복귀)
 cve > exit
 ```
 
@@ -57,15 +56,14 @@ cve > exit
 | `search [옵션] [키워드...]` | 검색. 결과에 `#` 번호가 붙음 |
 | `info <CVE-ID \| 번호>` | CVE 전체 정보 (아래 참고) |
 | `use <CVE-ID \| 번호>` / `info` / `back` | CVE 선택 → `info` 만 입력해도 표시 / 선택 해제 |
-| `watch [옵션]` | 새 CVE 감시 |
 | `config set-key \| show \| remove` | API 키 관리 |
 | `help`, `clear`, `version`, `exit` | |
 
-- `Ctrl+C`: 진행 중인 검색/조회/감시만 중단하고 셸로 돌아옵니다. `Ctrl+D` 또는 `exit` 로 종료.
+- `Ctrl+C`: 진행 중인 검색/조회만 중단하고 셸로 돌아옵니다. `Ctrl+D` 또는 `exit` 로 종료.
 - 따옴표 지원: `search "remote code execution" -d 0`
 - 명령을 파이프로 넣을 수도 있습니다: `printf 'use CVE-2021-44228\ninfo\n' | cve`
 
-셸 없이 한 줄로도 쓸 수 있습니다: `cve search ...`, `cve info <ID>`, `cve <ID>`, `cve watch ...`, `cve config ...`
+셸 없이 한 줄로도 쓸 수 있습니다: `cve search ...`, `cve info <ID>`, `cve <ID>`, `cve config ...`
 
 ## 검색 (search)
 
@@ -116,29 +114,6 @@ EPSS 정의와 API 형식은 FIRST 문서(https://www.first.org/epss)에서 확�
 - 설명문 단어 일치·OS 언급은 원문 그대로 보여주고 "원문 확인" 안내를 붙입니다 (사실로 단정하지 않음).
 - CVE/NVD 에는 "공격자 OS" 항목이 없으므로 만들어내지 않습니다.
 - EPSS 응답은 CVE ID 일치, 0~1 범위, 날짜 형식을 검증하고, 어긋나면 표시하지 않습니다.
-
-## 실시간 감시 (watch)
-
-주기적으로 NVD를 확인해 **새로 공개된 CVE만** 표시합니다 (이미 본 CVE는 다시 표시하지 않음).
-
-```sh
-cve watch                                  # 5분마다, 시작 시 최근 24시간 표시
-cve watch -l critical -b                   # CRITICAL만 + 알림음
-cve watch -k fortinet -i 600 -o fortinet.log
-cve watch --since 0                        # 지금부터 새로 나오는 것만
-cve watch --once -l critical -o crit.log   # 한 번만 확인 (cron 용) = --count 1
-```
-
-| 옵션 | 설명 |
-|------|------|
-| `-k`, `-l` | search 와 동일 |
-| `-i, --interval <초>` | 확인 주기 (기본 300) |
-| `--since <시간>` | 시작 시 최근 N시간 표시 (기본 24, `0` = 표시 안 함) |
-| `-c, --count <N>` / `--once` | N번 확인 후 종료 / 1번 |
-| `-b, --bell` | 새 CVE 발견 시 알림음 |
-| `-o, --log <파일>` | 새 CVE를 파일에 기록 |
-
-새 CVE는 대개 EPSS 점수가 아직 없어서(EPSS는 매일 갱신) watch 표에는 EPSS 열을 넣지 않았습니다. `info <CVE-ID>` 로 확인하세요.
 
 ## 보안
 

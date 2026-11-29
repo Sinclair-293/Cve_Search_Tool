@@ -5,7 +5,7 @@
 #include <curl/curl.h>
 #include <signal.h>
 
-/* Set by a SIGINT handler (interactive shell / watch): aborts transfers and waits. */
+/* Set by a SIGINT handler (interactive shell): aborts transfers and waits. */
 extern volatile sig_atomic_t g_interrupted;
 
 int http_global_init(void);

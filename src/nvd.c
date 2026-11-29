@@ -504,11 +504,11 @@ int nvd_fetch(const nvd_query_t *q, cve_list_t *out)
     if (!curl)
         return -1;
 
-    if (!q->cve_id && (q->days > 0 || q->since > 0)) {
+    if (!q->cve_id && q->days > 0) {
         /* split into <=120 day windows, newest first */
         time_t now = time(NULL);
         time_t end_t = now;
-        time_t limit = q->since > 0 ? q->since : now - (time_t)q->days * 86400;
+        time_t limit = now - (time_t)q->days * 86400;
 
         while (end_t > limit && (long)out->count < q->max_fetch) {
             char s[40], e[40];

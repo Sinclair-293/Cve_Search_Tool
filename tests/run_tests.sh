@@ -191,7 +191,6 @@ check "long OS names: no crash" "공격 코드는 대상 시스템에서 실행�
 check "escape bytes stripped" "0"                    sh -c "$BIN CVE-2025-20003 -info | LC_ALL=C grep -c \"\$(printf '\\033')\""
 check "BEL stripped"         "0"                     sh -c "$BIN CVE-2025-20003 | LC_ALL=C grep -c \"\$(printf '\\007')\""
 check "C1 CSI stripped"      "0"                     sh -c "$BIN CVE-2025-20003 | LC_ALL=C grep -c \"\$(printf '\\302\\233')\""
-check "log file sanitized"   "0"                     sh -c "$BIN watch --once --since 20000 -k Local -o $TMP/esc.log >/dev/null; LC_ALL=C grep -c \"\$(printf '\\033')\" $TMP/esc.log"
 
 # redirect must not leak the API key
 cat > "$TMP/redir.py" <<'EOF'
@@ -215,24 +214,12 @@ sleep 1
 check "redirect refused"     "리다이렉트 응답 - 보안상 따라가지 않습니다" env CVE_API_URL="http://127.0.0.1:$((PORT+10))/x" NVD_API_KEY=SECRETKEY-1234 $BIN CVE-2021-44228
 check_not "api key not leaked" "LEAKED"              cat "$TMP/redir.out"
 
-echo "# watch"
-check "watch once"           "새 CVE 발견"           $BIN watch --once --since 24
-check "watch summary line"   "└ 원격(네트워크)에서"   $BIN watch --once --since 24
-check "watch --count"        "새 CVE 발견"           $BIN watch --count 1 --since 24
-check_not "watch no EPSS col" "EPSS"               $BIN watch --once --since 24
-check "watch since 0"        "기존 CVE 기록 완료"     $BIN watch --once --since 0
-check "watch log"            "CVE-2026-10000"        sh -c "$BIN watch --once -o $TMP/w.log >/dev/null; cat $TMP/w.log"
+echo "# misc"
 check "invalid key error"    "HTTP 404"              env NVD_API_KEY=bad-key-0000 $BIN search -n 1
 check "remove key"           "삭제했습니다"            $BIN config remove
-
-# watch detects a CVE published between polls (separate mock instance)
-kill $PID 2>/dev/null; sleep 0.5
-MOCK_PUBLISH_NEW=1 python3 -I tests/mock_nvd.py "$PORT" & PID=$!
-sleep 1
-$BIN watch --since 0 --count 2 -i 5 > "$TMP/watch.out" 2>&1
-check "watch new between polls" "CVE-2026-99999"     cat "$TMP/watch.out"
-check "watch baseline not shown" "0"                 sh -c "grep -c '^CVE-2026-1' '$TMP/watch.out'"
-check "watch shows once"     "1"                     sh -c "grep -c '^CVE-2026-99999' '$TMP/watch.out'"
+check "watch removed (cli)"  "알 수 없는 명령: watch" $BIN watch
+check "watch removed (shell)" "알 수 없는 명령: watch" shell watch exit
+check_not "watch not in help" "watch"               $BIN help
 
 echo "---- $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -15,7 +15,6 @@ extern int use_color;
 int cmd_config(int argc, char **argv);
 int cmd_search(int argc, char **argv);
 int cmd_info(int argc, char **argv);
-int cmd_watch(int argc, char **argv);
 
 void print_help(int shell);
 
