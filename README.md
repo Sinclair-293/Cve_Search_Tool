@@ -1,3 +1,10 @@
+
+made by AI 
+It is JUST BACK-UP
+
+
+
+
 # cve-tool
 
 NVD(National Vulnerability Database) API 2.0을 사용하는 C 언어 기반 CVE 검색 CLI 도구입니다.
