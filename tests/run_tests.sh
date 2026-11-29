@@ -143,13 +143,27 @@ check "info: KEV not listed" "미등재 (출처: NVD) - 미등재가 '악용되�
 check "info: all scores"     "v3.1 Primary        : 8.1 HIGH  (nvd@nist.gov)" $BIN CVE-2025-20004
 check_not "subscores not duplicated" "악용성 2.2 / 영향"   $BIN CVE-2025-20004
 check "info: v2 score"       "v2.0 Primary        : 7.5 HIGH" $BIN CVE-2025-20004 -info
-check "info: exploit ref"    "익스플로잇/PoC      : https://example.com/poc" $BIN CVE-2025-20004 -info
+check "poc: exploit-db ref"  "PoC/익스플로잇      : https://www.exploit-db.com/exploits/50000" $BIN CVE-2025-20004 -info
+check "poc: exploit-db label" "Exploit-DB [NVD:Exploit]" $BIN CVE-2025-20004 -info
+check "poc: github by host"  "https://github.com/someone/CVE-2025-20004-poc" $BIN CVE-2025-20004 -info
+check_not "poc: no github tag" "GitHub [NVD:Exploit]" $BIN CVE-2025-20004 -info
+check "poc: exploit-db search" "https://www.exploit-db.com/search?cve=2025-20004" $BIN CVE-2025-20004 -info
+check "poc: metasploit search" "https://www.rapid7.com/db/?q=CVE-2025-20004" $BIN CVE-2025-20004 -info
+check "poc: search label"    "검색 Exploit-DB"       $BIN CVE-2025-20004 -info
+check "poc: nuclei search"   "검색 Nuclei"           $BIN CVE-2025-20004 -info
+check "poc: caveat"          "실제 작동하는 PoC라는 보장은 아닙니다" $BIN CVE-2025-20004 -info
+check "poc: none found"      "NVD 참고 링크 중 PoC/익스플로잇 사이트로 보이는 것 없음" $BIN CVE-2026-10005
 check "info: patch ref"      "패치                : https://example.com/patch" $BIN CVE-2025-20004 -info
 check "info: analyst note"   "debug interface"       $BIN CVE-2025-20004 -info
 check "info: firmware update" "router firmware (1.2 sp1)" $BIN CVE-2025-20004 -info
 check "info: hw platform"    "[하드웨어] examplecorp rt-100" $BIN CVE-2025-20004 -info
-check "info: exploit-db link" "exploit-db.com/search?cve=2025-20004" $BIN CVE-2025-20004 -info
+check "info: ZDI stays in meta" "zerodayinitiative.com/advisories/ZDI-25-001" $BIN CVE-2025-20004 -info
+check "info: meta ref label"  "└ ZDI(권고문)"          $BIN CVE-2025-20004 -info
+check "exploit ref shown once" "1"                   sh -c "$BIN CVE-2025-20004 -info | grep -c 'exploit-db.com/exploits/50000'"
+check "github ref shown once" "1"                    sh -c "$BIN CVE-2025-20004 -info | grep -c 'github.com/someone/CVE-2025-20004-poc'"
+check "youtube shown in meta" "youtube.com/watch"    $BIN CVE-2025-20004 -info
 check "info: cwe link"       "cwe.mitre.org/data/definitions/122.html" $BIN CVE-2025-20004 -info
+check_not "no dup exploit-db search in meta" "Exploit-DB 검색" $BIN CVE-2025-20004 -info
 check "info: v2 modified"    "Modified - 분석 후"    $BIN CVE-2010-0001 -info
 
 echo "# EPSS / exploit section"

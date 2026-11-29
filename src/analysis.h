@@ -33,4 +33,8 @@ void analysis_print_meta(const cve_t *c, int indent);
 /* Human-readable product name for a CPE entry ("Microsoft Windows 10 22H2"). */
 void analysis_cpe_name(const cpe_t *e, char *buf, size_t len);
 
+/* Classify a reference URL by host ("Exploit-DB", "GitHub", ...), NULL if
+ * unknown. *poc (nullable) is set when the host typically carries exploit code. */
+const char *analysis_url_source(const char *url, int *poc);
+
 #endif

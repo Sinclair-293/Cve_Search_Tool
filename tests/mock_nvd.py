@@ -102,8 +102,11 @@ def special():
           "weaknesses": [{"source": "nvd@nist.gov", "type": "Primary",
                           "description": [{"lang": "en", "value": "CWE-122"}, {"lang": "en", "value": "NVD-CWE-noinfo"}]}],
           "references": [
-              {"url": "https://example.com/poc", "tags": ["Exploit", "Third Party Advisory"]},
+              {"url": "https://www.exploit-db.com/exploits/50000", "tags": ["Exploit", "Third Party Advisory"]},
+              {"url": "https://github.com/someone/CVE-2025-20004-poc", "tags": ["Third Party Advisory"]},
               {"url": "https://example.com/patch", "tags": ["Patch", "Vendor Advisory"]},
+              {"url": "https://www.zerodayinitiative.com/advisories/ZDI-25-001/", "tags": ["Third Party Advisory"]},
+              {"url": "https://www.youtube.com/watch?v=abc123", "tags": []},
               {"url": "https://example.com/blog"}],
           "configurations": [{"operator": "AND", "nodes": [
               {"operator": "OR", "cpeMatch": [{"vulnerable": True,

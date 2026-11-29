@@ -639,6 +639,85 @@ void analysis_cpe_name(const cpe_t *e, char *buf, size_t len)
         snprintf(buf, len, "%s %s", v, p);
 }
 
+/* ---------- reference URL classification ---------- */
+
+/* host "a.b.github.com" matches base "github.com" */
+static int host_match(const char *host, const char *base)
+{
+    size_t h = strlen(host), b = strlen(base);
+    if (h == b)
+        return strcmp(host, base) == 0;
+    if (h > b)
+        return host[h - b - 1] == '.' && strcmp(host + h - b, base) == 0;
+    return 0;
+}
+
+/* Classify a reference URL by its host. Returns a source label, or NULL if the
+ * host is unknown. Sets *poc to 1 for hosts that typically carry exploit code
+ * or proof-of-concept repositories. Pure URL parsing - no network, no guessing
+ * about the content, only where the link points. */
+const char *analysis_url_source(const char *url, int *poc)
+{
+    static const struct { const char *host, *label; int poc; } SRC[] = {
+        { "exploit-db.com",          "Exploit-DB",        1 },
+        { "github.com",              "GitHub",            1 },
+        { "gist.github.com",         "GitHub Gist",       1 },
+        { "raw.githubusercontent.com","GitHub(raw)",      1 },
+        { "gitlab.com",              "GitLab",            1 },
+        { "bitbucket.org",           "Bitbucket",         1 },
+        { "packetstormsecurity.com", "Packet Storm",      1 },
+        { "packetstorm.news",        "Packet Storm",      1 },
+        { "metasploit.com",          "Metasploit",        1 },
+        { "rapid7.com",              "Rapid7/Metasploit", 1 },
+        { "seclists.org",            "Seclists(메일링)",  1 },
+        { "openwall.com",            "Openwall(oss-sec)", 1 },
+        { "huntr.dev",               "huntr",             1 },
+        { "huntr.com",               "huntr",             1 },
+        { "code.google.com",         "Google Code",       1 },
+        { "zerodayinitiative.com",   "ZDI(권고문)",       0 },
+        { "talosintelligence.com",   "Cisco Talos",       0 },
+        { "googleprojectzero.blogspot.com", "Project Zero", 0 },
+        { "bugzilla.redhat.com",     "Red Hat Bugzilla",  0 },
+        { "bugzilla.mozilla.org",    "Mozilla Bugzilla",  0 },
+        { "nvd.nist.gov",            "NVD",               0 },
+        { "cve.org",                 "CVE.org",           0 },
+        { "cisa.gov",                "CISA",              0 },
+        { "youtube.com",             "YouTube(영상)",     0 },
+        { "youtu.be",                "YouTube(영상)",     0 },
+        { "medium.com",              "Medium(블로그)",    0 },
+        { "vuldb.com",               "VulDB",             0 },
+        { "tenable.com",             "Tenable",           0 },
+    };
+    char host[200];
+    const char *p = strstr(url, "://");
+    const char *end, *q, *astart;
+    size_t o = 0, i;
+
+    if (poc)
+        *poc = 0;
+    p = p ? p + 3 : url;
+    end = p;
+    while (*end && *end != '/' && *end != '?' && *end != '#')
+        end++;
+    astart = p;                                  /* skip any userinfo@ */
+    for (q = p; q < end; q++)
+        if (*q == '@')
+            astart = q + 1;
+    for (q = astart; q < end && *q != ':' && o < sizeof host - 1; q++)
+        host[o++] = (char)tolower((unsigned char)*q);
+    host[o] = '\0';
+    if (strncmp(host, "www.", 4) == 0)
+        memmove(host, host + 4, strlen(host + 4) + 1);
+
+    for (i = 0; i < sizeof SRC / sizeof SRC[0]; i++)
+        if (host_match(host, SRC[i].host)) {
+            if (poc)
+                *poc = SRC[i].poc;
+            return SRC[i].label;
+        }
+    return NULL;
+}
+
 /* ---------- attack analysis ---------- */
 
 void analysis_print_attack(const cve_t *c, int indent)
@@ -722,6 +801,39 @@ void analysis_print_exploit(const cve_t *c, const epss_t *ep, int indent)
         if (e == 'P') line(indent, "v3 익스플로잇 성숙도", "Proof-of-Concept 코드 존재");
         if (e == 'F') line(indent, "v3 익스플로잇 성숙도", "Functional - 작동하는 익스플로잇 존재");
         if (e == 'H') line(indent, "v3 익스플로잇 성숙도", "High - 자동화된 익스플로잇 존재 또는 불필요");
+    }
+
+    /* PoC / exploit links: NVD references on code-hosting / exploit sites, or
+     * references NVD itself tagged "Exploit". Classification is by URL host
+     * only; whether a link is a working PoC must be confirmed at the source. */
+    {
+        int shown = 0, poc_host;
+        const char *src;
+        char label[48];
+        for (i = 0; i < c->nrefs; i++) {
+            const char *tags = c->refs[i].tags ? c->refs[i].tags : "";
+            int tagged = strstr(tags, "Exploit") != NULL;
+            src = analysis_url_source(c->refs[i].url, &poc_host);
+            if (!tagged && !poc_host)
+                continue;
+            snprintf(label, sizeof label, "%s%s", src ? src : "링크",
+                     tagged ? " [NVD:Exploit]" : "");
+            line(indent, shown == 0 ? "PoC/익스플로잇" : "", c->refs[i].url);
+            line(indent, "", label);
+            shown++;
+        }
+        if (!shown)
+            line(indent, "PoC/익스플로잇", "NVD 참고 링크 중 PoC/익스플로잇 사이트로 보이는 것 없음");
+
+        snprintf(buf, sizeof buf, "https://www.exploit-db.com/search?cve=%s", c->id + 4);
+        line(indent, "  검색 Exploit-DB", buf);
+        snprintf(buf, sizeof buf, "https://github.com/search?q=%s&type=repositories", c->id);
+        line(indent, "  검색 GitHub", buf);
+        snprintf(buf, sizeof buf, "https://www.rapid7.com/db/?q=%s&type=metasploit", c->id);
+        line(indent, "  검색 Metasploit", buf);
+        snprintf(buf, sizeof buf, "https://github.com/projectdiscovery/nuclei-templates/search?q=%s", c->id);
+        line(indent, "  검색 Nuclei", buf);
+        line(indent, "", "※ 링크·검색 결과가 실제 작동하는 PoC라는 보장은 아닙니다. 코드는 반드시 출처에서 직접 확인하세요.");
     }
 }
 
@@ -915,7 +1027,6 @@ void analysis_print_meta(const cve_t *c, int indent)
     size_t i, k;
     const char *t;
     static const struct { const char *tag; const char *label; } GROUPS[] = {
-        { "Exploit",              "익스플로잇/PoC" },
         { "Patch",                "패치" },
         { "Mitigation",           "완화 방법" },
         { "Vendor Advisory",      "제조사 권고문" },
@@ -971,27 +1082,48 @@ void analysis_print_meta(const cve_t *c, int indent)
         if (c->eval_solution) line(indent, "해결책", c->eval_solution);
     }
 
-    printf("\n%*s[참고 링크]  출처: NVD (분류 태그 포함)\n", indent, "");
+    printf("\n%*s[참고 링크]  출처: NVD (분류 태그 + 사이트 자동 분류, PoC/익스플로잇은 위 [악용 점수] 참고)\n", indent, "");
     used = calloc(c->nrefs ? c->nrefs : 1, sizeof *used);
+    /* refs already shown in the [악용 점수] PoC block are not repeated here */
+    for (i = 0; i < c->nrefs && used; i++) {
+        const char *tags = c->refs[i].tags ? c->refs[i].tags : "";
+        int poc_host;
+        analysis_url_source(c->refs[i].url, &poc_host);
+        if (strstr(tags, "Exploit") || poc_host)
+            used[i] = 1;
+    }
     for (k = 0; k < sizeof GROUPS / sizeof GROUPS[0]; k++) {
         size_t shown = 0;
         for (i = 0; i < c->nrefs; i++) {
             const char *tags = c->refs[i].tags ? c->refs[i].tags : "";
+            const char *src;
             if (!strstr(tags, GROUPS[k].tag) || (used && used[i]))
                 continue;
             if (used)
                 used[i] = 1;
             line(indent, shown == 0 ? GROUPS[k].label : "", c->refs[i].url);
+            src = analysis_url_source(c->refs[i].url, NULL);
+            if (src) {
+                snprintf(buf, sizeof buf, "└ %s", src);
+                line(indent, "", buf);
+            }
             shown++;
         }
     }
     {
         size_t shown = 0;
         for (i = 0; i < c->nrefs; i++) {
+            const char *src;
             if (used && used[i])
                 continue;
-            if (shown < 15)
+            if (shown < 15) {
                 line(indent, shown == 0 ? "기타" : "", c->refs[i].url);
+                src = analysis_url_source(c->refs[i].url, NULL);
+                if (src) {
+                    snprintf(buf, sizeof buf, "└ %s", src);
+                    line(indent, "", buf);
+                }
+            }
             shown++;
         }
         if (shown > 15) {
@@ -1014,8 +1146,4 @@ void analysis_print_meta(const cve_t *c, int indent)
         snprintf(buf, sizeof buf, "https://cwe.mitre.org/data/definitions/%s.html", c->cwes[i] + 4);
         line(indent, c->cwes[i], buf);
     }
-    snprintf(buf, sizeof buf, "https://www.exploit-db.com/search?cve=%s", c->id + 4);
-    line(indent, "Exploit-DB 검색", buf);
-    snprintf(buf, sizeof buf, "https://github.com/search?q=%s&type=repositories", c->id);
-    line(indent, "GitHub 검색", buf);
 }

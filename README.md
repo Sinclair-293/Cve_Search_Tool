@@ -91,10 +91,19 @@ cve > exit
 |------|------|------|
 | 머리말 | 대표 위험도(가장 최신 CVSS 버전, NVD Primary 우선)와 그 출처, 벡터, 공개/수정일, Rejected 경고 | NVD |
 | 설명 | NVD 원문 | NVD |
-| **악용 점수** | EPSS 점수·백분위·기준일 / CISA KEV 등재 여부·등재일·조치 기한 / CVSS 악용성 하위 점수(v2 최대 10.0, v3.x 최대 3.9) / v3·v4 익스플로잇 성숙도(E), v4 자동화 가능성(AU) | FIRST, NVD |
+| **악용 점수** | EPSS 점수·백분위·기준일 / CISA KEV 등재 여부·등재일·조치 기한 / CVSS 악용성 하위 점수(v2 최대 10.0, v3.x 최대 3.9) / v3·v4 익스플로잇 성숙도(E), v4 자동화 가능성(AU) / **PoC·익스플로잇 링크** | FIRST, NVD |
 | 공격 분석 | CVSS 벡터 해석(버전별 공식 정의: v2 / v3.x / v4.0), 원인 CWE(MITRE 명칭)와 메모리 손상 계열 개념, 설명문에서 일치한 표현(원문 그대로) | CVSS 정의, NVD |
 | 대상 / 공격자 | 취약한 OS·소프트웨어·하드웨어와 버전 범위, 함께 있어야 하는 플랫폼, 설명문에 언급된 OS(원문 표기), CVSS 기준 공격자 위치·필요 권한·피해자 행동 | NVD CPE, CVSS 정의 |
-| 추가 정보 | 분석 상태, CVE 등록 기관, CVE 태그, 버전·기관별 모든 CVSS 점수, NVD 분석가 의견, NVD 태그별 참고 링크(익스플로잇/PoC, 패치 ...), 조사용 링크 | NVD |
+| 추가 정보 | 분석 상태, CVE 등록 기관, CVE 태그, 버전·기관별 모든 CVSS 점수, NVD 분석가 의견, NVD 태그별 참고 링크(출처 자동 분류), 조사용 링크 | NVD |
+
+### PoC / 익스플로잇 링크
+
+[악용 점수] 섹션에 다음을 모아 보여줍니다.
+- NVD 참고 링크 중 **코드 호스팅·익스플로잇 사이트**(Exploit-DB, GitHub, GitLab, Bitbucket, Packet Storm, Metasploit/Rapid7, Seclists, Openwall, huntr) 또는 **NVD가 `Exploit` 태그를 단 링크**
+- 각 링크에 출처 라벨, NVD가 Exploit 태그를 단 경우 `[NVD:Exploit]` 표시
+- 검색 링크: Exploit-DB, GitHub, Metasploit(Rapid7), Nuclei 템플릿
+
+분류는 **URL의 호스트만 보고** 판단하므로 정확합니다. 다만 링크가 실제 작동하는 PoC인지는 보장하지 않으며, 코드는 반드시 출처에서 직접 확인해야 합니다. YouTube·블로그처럼 코드가 아닌 링크는 PoC 섹션에서 빼고 일반 참고 링크로 둡니다.
 
 ### 악용 점수 읽는 법
 
