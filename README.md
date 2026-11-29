@@ -1,8 +1,9 @@
 
-# made by ai
-왜 만들었는가? = 한국어로된 cve검색기를 못찾아서 공부목적으로 제작하였습니다.
+# made by ai (claude opus5.5 , 4.8)
+왜 만들었는가? = 포너블을 배우다 한국어로된 cve 검색기가 필요해 제작하였습니다.
 
 바이브코딩 제작물을 왜 올리는가? = 솔직히 좋다고는 못하겠습니다. 그러나 누군가 혹시 필요한사람이 있다면 쓸수있도록 배포하고자 합니다.
+
 ## this code use nvd api
 
 # cve-tool
@@ -60,3 +61,6 @@ It can be written in one line without a shell: `cve search ...`, `cve info <ID>`
 ## CVE Information (info)
 
 `info` shows all the information in one place. The source is indicated in each section, and one piece of information appears in only one section.
+
+
+
