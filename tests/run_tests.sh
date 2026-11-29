@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 PORT=${PORT:-18765}
 BIN=${BIN:-./cve}
 TMP=$(mktemp -d)
-export XDG_CONFIG_HOME="$TMP/cfg" CVE_API_URL="http://127.0.0.1:$PORT/rest/json/cves/2.0"
+export XDG_CONFIG_HOME="$TMP/cfg" CVE_API_URL="http://127.0.0.1:$PORT/rest/json/cves/2.0" CVE_EPSS_URL="http://127.0.0.1:$PORT/epss"
 export NO_COLOR=1 COLUMNS=140 no_proxy=127.0.0.1 NO_PROXY=127.0.0.1
 unset NVD_API_KEY
 python3 -I tests/mock_nvd.py "$PORT" & PID=$!
@@ -63,35 +63,36 @@ check "narrow terminal ok"   "CVE-2026-10000"        env COLUMNS=21 $BIN search 
 check "huge COLUMNS ok"      "CVE-2026-10000"        env COLUMNS=99999999999999999999 $BIN search -n 1
 
 echo "# show (CVSS v3.1)"
-check "show detail"          "CWE-120 입력 크기 확인 없는 버퍼 복사" $BIN show cve-2026-10005
-check "cwe concept line"     "입력 크기를 확인하지 않고" $BIN show CVE-2026-10005
-check "memory-safety class"  "메모리 안전성"          $BIN show CVE-2026-10005
-check "AV:N text"            "네트워크 (원격"         $BIN show CVE-2026-10005
-check "summary (cvss only)"  "원격(네트워크)에서, 권한 없이, 사용자 개입 없이 공격 가능" $BIN show CVE-2026-10005
-check "score source shown"   "(CVSS v4.0, psirt@example.com)" $BIN show CVE-2025-20004
-check_not "no fake source"   "(CVSS v3.1,"           $BIN show CVE-2026-10005
-check "products raw names"   "openssl (2.0 이상 ~ 2.6.0 미만)" $BIN show CVE-2026-10005
-check "AV:L text"            "로컬 (대상 시스템에 로컬/원격 로그인" $BIN show CVE-2026-10002
-check "UI:R text"            "필요 (공격 성공에 사용자의 어떤 행동이 필요)" $BIN show CVE-2026-10001
-check "scope changed"        "변경됨 (취약 컴포넌트의 보안 범위 밖" $BIN show CVE-2026-10001
-check "unscored"             "CVSS 미분석"           $BIN show CVE-2026-10010
-check "keyword quoted"       "\"remote code execution\" → 원격 코드 실행" $BIN show CVE-2026-10001
-check "keyword caveat"       "부정문일 수 있으니"     $BIN show CVE-2026-10001
-check_not "loose kw removed" "권한 상승"             $BIN show CVE-2026-10001
-check "verbose"              "CVSS v3.1"             $BIN search -n 1 -v
-check "verbose analysis"     "공격 복잡도 (AC)"       $BIN search -n 1 -v
-check "plain id = show"      "공격 분석"             $BIN CVE-2026-10000
-check "show not found"       "찾을 수 없습니다"        $BIN show CVE-1999-0001
-check "bad id rejected"      "CVE ID 형식이 아닙니다" $BIN show CVE-12-x
-check "id with junk rejected" "CVE ID 형식이 아닙니다" $BIN show "CVE-2021-44228&cveId=1"
+check "show detail"          "CWE-120 입력 크기 확인 없는 버퍼 복사" $BIN info cve-2026-10005
+check "cwe concept line"     "입력 크기를 확인하지 않고" $BIN info CVE-2026-10005
+check "memory-safety class"  "메모리 안전성"          $BIN info CVE-2026-10005
+check "AV:N text"            "네트워크 (원격"         $BIN info CVE-2026-10005
+check "summary (cvss only)"  "원격(네트워크)에서, 권한 없이, 사용자 개입 없이 공격 가능" $BIN info CVE-2026-10005
+check "score source shown"   "(CVSS v4.0, psirt@example.com)" $BIN info CVE-2025-20004
+check_not "no fake source"   "(CVSS v3.1,"           $BIN info CVE-2026-10005
+check "products raw names"   "openssl (2.0 이상 ~ 2.6.0 미만)" $BIN info CVE-2026-10005
+check "AV:L text"            "로컬 (대상 시스템에 로컬/원격 로그인" $BIN info CVE-2026-10002
+check "UI:R text"            "필요 (공격 성공에 사용자의 어떤 행동이 필요)" $BIN info CVE-2026-10001
+check "scope changed"        "변경됨 (취약 컴포넌트의 보안 범위 밖" $BIN info CVE-2026-10001
+check "unscored"             "CVSS 미분석"           $BIN info CVE-2026-10010
+check "keyword quoted"       "\"remote code execution\" → 원격 코드 실행" $BIN info CVE-2026-10001
+check "keyword caveat"       "부정문일 수 있으니"     $BIN info CVE-2026-10001
+check_not "loose kw removed" "권한 상승"             $BIN info CVE-2026-10001
+check_not "search -v removed" "공격 복잡도"         $BIN search -n 1 -v
+check "plain id = info"      "[공격 분석]"           $BIN CVE-2026-10000
+check "show is info alias"   "[악용 점수]"           $BIN show CVE-2026-10000
+check "old -info flag ok"    "[대상 / 공격자]"       $BIN CVE-2026-10000 -info
+check "show not found"       "찾을 수 없습니다"        $BIN info CVE-1999-0001
+check "bad id rejected"      "CVE ID 형식이 아닙니다" $BIN info CVE-12-x
+check "id with junk rejected" "CVE ID 형식이 아닙니다" $BIN info "CVE-2021-44228&cveId=1"
 
 echo "# CVSS v4.0 / v2 accuracy"
 check "v4 AC:H means mitigations" "ASLR·DEP"         $BIN CVE-2025-20004
 check "v4 AT:P"              "공격 전제조건 (AT)  : 있음" $BIN CVE-2025-20004
 check "v4 UI:P passive"      "수동적 상호작용 필요"   $BIN CVE-2025-20004
 check "v4 subsequent impact" "후속 시스템 영향    : 기밀성 낮음" $BIN CVE-2025-20004
-check "v4 E:A"               "공격 발생 (Attacked)"  $BIN CVE-2025-20004
-check "v4 AU:Y"              "자동화 가능성 (AU)"     $BIN CVE-2025-20004
+check "v4 E:A"               "Attacked - 실제 공격 또는 공격 도구가 보고됨" $BIN CVE-2025-20004
+check "v4 AU:Y"              "v4 자동화 가능성    : Yes" $BIN CVE-2025-20004
 check_not "v4 S:X not scope" "범위 (S)"              $BIN CVE-2025-20004
 check "v4 summary label"     "취약 시스템 영향: 기밀성·무결성·가용성 모두 높음 (CVSS v4.0)" $BIN CVE-2025-20004
 check "nested phrase dedup"  "1"                     sh -c "$BIN CVE-2025-20004 | grep -c '\"buffer overflow\"\\|\"heap-based buffer overflow\"'"
@@ -102,12 +103,12 @@ check "v2 impact C"          "기밀성 완전(Complete)" $BIN CVE-2010-0001
 check "NVD-CWE-noinfo"       "NVD-CWE-noinfo 정보 부족" $BIN CVE-2025-20004
 
 echo "# -info"
-check "info: sections"       "대상 / 공격자 정보"     $BIN CVE-2025-20001 -info
+check "info: sections"       "[대상 / 공격자]"       $BIN CVE-2025-20001
 check "info: vulnerable OS"  "Microsoft windows 10 22h2 (10.0.19045.5131 미만)" $BIN CVE-2025-20001 -info
 check "info: server OS"      "Microsoft windows server 2022 (10.0.20348.2849 미만)" $BIN cve-2025-20001 --info
 check "info: local runs on target" "공격 코드는 대상 시스템에서 실행됨 → 대상 OS: Microsoft windows 10 22h2" $BIN CVE-2025-20001 -info
 check "info: account PR:L"   "대상 시스템의 일반 사용자 수준 권한" $BIN CVE-2025-20001 -info
-check "info: show --info"    "취약한 OS"             $BIN show CVE-2025-20001 --info
+check "info: --info ignored" "취약한 OS"             $BIN info CVE-2025-20001 --info
 check "info: linux kernel"   "Linux Kernel (2.0 이상" $BIN CVE-2026-10002 -info
 check "info: platform cond"  "함께 있어야 하는 조건"  $BIN CVE-2026-10000 -info
 check "info: '-' version"    "버전 구분 없음(-)"     $BIN CVE-2026-10000 -info
@@ -128,8 +129,9 @@ check "info: CNA"            "psirt@example.com"     $BIN CVE-2025-20004 -info
 check "info: cve tag"        "disputed - 취약점 여부에 이의" $BIN CVE-2025-20004 -info
 check "info: KEV listed"     "등재됨 - 실제 공격에 악용된 것으로 CISA가 확인" $BIN CVE-2025-20004 -info
 check "info: KEV date"       "2025-02-10"            $BIN CVE-2025-20004 -info
-check "info: KEV not listed" "미등재 (미등재가 '악용되지 않음'을 뜻하지는 않음)" $BIN CVE-2026-10000 -info
-check "info: all scores"     "v3.1 Primary        : 8.1 HIGH  (nvd@nist.gov)  악용성 2.2 / 영향 5.9" $BIN CVE-2025-20004 -info
+check "info: KEV not listed" "미등재 (출처: NVD) - 미등재가 '악용되지 않음'을 뜻하지는 않음" $BIN CVE-2026-10000
+check "info: all scores"     "v3.1 Primary        : 8.1 HIGH  (nvd@nist.gov)" $BIN CVE-2025-20004
+check_not "subscores not duplicated" "악용성 2.2 / 영향"   $BIN CVE-2025-20004
 check "info: v2 score"       "v2.0 Primary        : 7.5 HIGH" $BIN CVE-2025-20004 -info
 check "info: exploit ref"    "익스플로잇/PoC      : https://example.com/poc" $BIN CVE-2025-20004 -info
 check "info: patch ref"      "패치                : https://example.com/patch" $BIN CVE-2025-20004 -info
@@ -139,6 +141,50 @@ check "info: hw platform"    "[하드웨어] examplecorp rt-100" $BIN CVE-2025-2
 check "info: exploit-db link" "exploit-db.com/search?cve=2025-20004" $BIN CVE-2025-20004 -info
 check "info: cwe link"       "cwe.mitre.org/data/definitions/122.html" $BIN CVE-2025-20004 -info
 check "info: v2 modified"    "Modified - 분석 후"    $BIN CVE-2010-0001 -info
+
+echo "# EPSS / exploit section"
+check "table EPSS column"    "EPSS     PUBLISHED"    $BIN search -n 1
+check "table EPSS value"     "0.04%"                 sh -c "$BIN search -n 1 | sed -n 3p"
+check "table EPSS invalid !" "!"                     sh -c "$BIN search -n 2 | sed -n 4p | cut -c35-45"
+check "table EPSS missing -" " -  "                  sh -c "$BIN search -n 5 | sed -n 7p | cut -c32-45"
+check "table EPSS legend"    "! = 응답 값 오류"      $BIN search -n 1
+check "--no-epss"            "SCORE/SEVERITY  PUBLISHED" $BIN search -n 1 --no-epss
+check "info EPSS score"      "0.94431 (= 94.4310%)"  $BIN info CVE-2025-20004
+check "info EPSS percentile" "EPSS 점수가 이 CVE와 같거나 낮은 CVE의 비율" $BIN info CVE-2025-20004
+check "info EPSS date"       "2026-11-28  (출처: FIRST EPSS" $BIN info CVE-2025-20004
+check "info EPSS missing"    "FIRST EPSS 데이터에 없음" $BIN info CVE-2025-20001
+check "info EPSS invalid"    "올바르지 않아 표시하지 않음" $BIN info CVE-2026-10002
+check "info EPSS bad date"   "날짜 정보 없음"        $BIN info CVE-2026-10003
+check_not "unrequested id ignored" "0.99"            $BIN info CVE-2026-10005
+check "EPSS failure != 0"    "조회 실패 - 점수를 알 수 없음 (0점이라는 뜻이 아님)" env MOCK_EPSS_FAIL=1 CVE_EPSS_URL=http://127.0.0.1:1/epss $BIN info CVE-2026-10000
+check "search EPSS failure ?" "조회에 실패한 항목은 '?'" env CVE_EPSS_URL=http://127.0.0.1:1/epss $BIN search -n 1
+check "cvss exploitability"  "CVSS v3.1 악용성    : 2.2 (최대 3.9)  Primary, nvd@nist.gov" $BIN info CVE-2025-20004
+check "cvss v2 exploitability" "10.0 (최대 10.0)"    $BIN info CVE-2025-20004
+check "exploit section KEV"  "CISA KEV            : 등재됨" $BIN info CVE-2025-20004
+check "v4 E in exploit sect" "v4 익스플로잇 성숙도: Attacked" $BIN info CVE-2025-20004
+check "KEV shown once"       "1"                     sh -c "$BIN info CVE-2025-20004 | grep -c 'CISA KEV'"
+check "E shown once"         "1"                     sh -c "$BIN info CVE-2025-20004 | grep -c 'Attacked'"
+check "NVD link once"        "1"                     sh -c "$BIN info CVE-2025-20004 | grep -c 'nvd.nist.gov/vuln/detail'"
+check_not "no products in attack" "영향 제품"        $BIN info CVE-2026-10005
+
+echo "# interactive shell"
+shell() { printf '%s\n' "$@" | $BIN 2>&1; }
+check "shell prompt"         "cve > search -n 3"     shell "search -n 3" exit
+check "shell info by number" "CVE-2026-10001"        sh -c "printf 'search -n 3\ninfo 2\nexit\n' | $BIN 2>&1 | grep -A1 'cve > info 2' | tail -1"
+check "shell use + info"     "cve(CVE-2026-10000) > info" shell "search -n 3" "use 1" info exit
+check "shell use message"    "선택됨: CVE-2026-10000  (CVSS v3.1 9.8 CRITICAL)" shell "use CVE-2026-10000" exit
+check "shell info cached"    "[악용 점수]"           shell "use CVE-2026-10000" info exit
+check "shell back"           "선택된 CVE가 없습니다" shell "use CVE-2026-10000" back info exit
+check "shell bad number"     "번호는 1~3 사이"        shell "search -n 3" "use 9" exit
+check "shell no search yet"  "먼저 search 로 검색하세요" shell "info 1" exit
+check "shell bare CVE id"    "[공격 분석]"           shell "CVE-2026-10000" exit
+check "shell quoted keyword" "키워드=remote code"    shell 'search "remote code" -d 0 -n 1' exit
+check "shell unclosed quote" "따옴표가 닫히지 않았습니다" shell 'search "remote' exit
+check "shell unknown cmd"    "알 수 없는 명령: bogus" shell bogus exit
+check "shell bad option no exit" "cve > info 1"     shell "search -n 0" "search -n 1" "info 1" exit
+check "shell help"           "use <CVE-ID | #번호>"  shell help exit
+check "shell EOF exits"      "cve > version"         shell version
+check "shell getopt reset"   "키워드=apache"         shell "search -k openssl -n 1" "search -k apache -n 1" exit
 
 echo "# security regressions"
 check "long OS names: no crash" "공격 코드는 대상 시스템에서 실행됨" $BIN CVE-2025-20003 -info
@@ -172,6 +218,8 @@ check_not "api key not leaked" "LEAKED"              cat "$TMP/redir.out"
 echo "# watch"
 check "watch once"           "새 CVE 발견"           $BIN watch --once --since 24
 check "watch summary line"   "└ 원격(네트워크)에서"   $BIN watch --once --since 24
+check "watch --count"        "새 CVE 발견"           $BIN watch --count 1 --since 24
+check_not "watch no EPSS col" "EPSS"               $BIN watch --once --since 24
 check "watch since 0"        "기존 CVE 기록 완료"     $BIN watch --once --since 0
 check "watch log"            "CVE-2026-10000"        sh -c "$BIN watch --once -o $TMP/w.log >/dev/null; cat $TMP/w.log"
 check "invalid key error"    "HTTP 404"              env NVD_API_KEY=bad-key-0000 $BIN search -n 1
@@ -181,7 +229,7 @@ check "remove key"           "삭제했습니다"            $BIN config remove
 kill $PID 2>/dev/null; sleep 0.5
 MOCK_PUBLISH_NEW=1 python3 -I tests/mock_nvd.py "$PORT" & PID=$!
 sleep 1
-$BIN watch --since 0 --polls 2 -i 5 > "$TMP/watch.out" 2>&1
+$BIN watch --since 0 --count 2 -i 5 > "$TMP/watch.out" 2>&1
 check "watch new between polls" "CVE-2026-99999"     cat "$TMP/watch.out"
 check "watch baseline not shown" "0"                 sh -c "grep -c '^CVE-2026-1' '$TMP/watch.out'"
 check "watch shows once"     "1"                     sh -c "grep -c '^CVE-2026-99999' '$TMP/watch.out'"

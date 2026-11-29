@@ -135,7 +135,27 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def epss(self):
+        if os.environ.get("MOCK_EPSS_FAIL"):
+            self.send_response(500); self.end_headers(); return
+        ids = parse_qs(urlparse(self.path).query).get("cve", [""])[0].split(",")
+        table = {
+            "CVE-2025-20004": {"epss": "0.944310000", "percentile": "0.999870000", "date": "2026-11-28"},
+            "CVE-2026-10000": {"epss": 0.00043, "percentile": 0.1, "date": "2026-11-28"},   # numbers
+            "CVE-2026-10001": {"epss": "abc", "percentile": "0.5", "date": "2026-11-28"},    # malformed
+            "CVE-2026-10002": {"epss": "1.5", "percentile": "0.5", "date": "2026-11-28"},    # out of range
+            "CVE-2026-10003": {"epss": "0.5", "percentile": "0.9", "date": "28/11/2026"},    # bad date
+        }
+        data = [dict(cve=i, **table[i]) for i in ids if i in table]
+        data.append({"cve": "CVE-1999-9999", "epss": "0.99", "percentile": "0.99", "date": "2026-11-28"})  # not requested
+        body = json.dumps({"status": "OK", "status-code": 200, "version": "1.0", "access": "public",
+                           "total": len(data), "offset": 0, "limit": 100, "data": data}).encode()
+        self.send_response(200); self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+
     def do_GET(self):
+        if urlparse(self.path).path.startswith("/epss"):
+            return self.epss()
         if self.headers.get("apiKey") == "bad-key-0000":
             self.send_response(404); self.end_headers(); return
         q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}

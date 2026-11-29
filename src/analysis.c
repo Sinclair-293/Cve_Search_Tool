@@ -1,9 +1,9 @@
 #define _POSIX_C_SOURCE 200809L
 #define _DEFAULT_SOURCE
 #include "analysis.h"
+#include "text.h"
 
 #include <ctype.h>
-#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,50 +23,12 @@
 
 /* ---------- small helpers ---------- */
 
-/* Append formatted text; never writes past `len`, even when already full. */
-static void sappend(char *buf, size_t len, const char *fmt, ...)
-{
-    size_t used = strnlen(buf, len);
-    va_list ap;
-
-    if (used + 1 >= len)
-        return;
-    va_start(ap, fmt);
-    vsnprintf(buf + used, len - used, fmt, ap);
-    va_end(ap);
-}
-
-int analysis_display_width(const char *s)
-{
-    const unsigned char *p = (const unsigned char *)s;
-    int w = 0;
-    while (*p) {
-        if (*p < 0x80) { w += 1; p += 1; }
-        else if (*p >= 0xF0) { w += 2; p += (p[1] && p[2] && p[3]) ? 4 : 1; }
-        else if (*p >= 0xE0) {                    /* U+2xxx symbols are narrow */
-            w += (p[0] == 0xE2) ? 1 : 2;
-            p += (p[1] && p[2]) ? 3 : 1;
-        }
-        else if (*p >= 0xC0) { w += 1; p += p[1] ? 2 : 1; }
-        else { w += 1; p += 1; }
-    }
-    return w;
-}
-
-void analysis_print_pad(const char *s, int cols)
-{
-    int w = analysis_display_width(s);
-    fputs(s, stdout);
-    while (w++ < cols)
-        putchar(' ');
-}
-
 #define LABEL_W 20
 
 static void line(int indent, const char *label, const char *value)
 {
     printf("%*s", indent, "");
-    analysis_print_pad(label, LABEL_W);
+    text_pad(label, LABEL_W);
     printf(": %s\n", value);
 }
 
@@ -478,29 +440,29 @@ void analysis_summary(const cve_t *c, char *buf, size_t len)
     ii = metric(c->vector, v == CV_4 ? "VI" : "I");
     ai = metric(c->vector, v == CV_4 ? "VA" : "A");
 
-    sappend(buf, len, "%s",
+    text_append(buf, len, "%s",
             av == 'N' ? "원격(네트워크)에서" : av == 'A' ? "인접 네트워크에서" :
             av == 'L' ? "로컬 접근으로" : av == 'P' ? "물리적 접근으로" : "공격 경로 미상,");
     if (v == CV_2)
-        sappend(buf, len, ", %s", pr == 'N' ? "인증 없이" : pr ? "인증 후" : "인증 조건 미상");
+        text_append(buf, len, ", %s", pr == 'N' ? "인증 없이" : pr ? "인증 후" : "인증 조건 미상");
     else
-        sappend(buf, len, ", %s", pr == 'N' ? "권한 없이" : pr == 'L' ? "일반 사용자 권한으로" :
+        text_append(buf, len, ", %s", pr == 'N' ? "권한 없이" : pr == 'L' ? "일반 사용자 권한으로" :
                                   pr == 'H' ? "관리자 권한으로" : "권한 조건 미상");
     if (ui)
-        sappend(buf, len, ", %s", ui == 'N' ? "사용자 개입 없이" : "사용자 행동이 있으면");
+        text_append(buf, len, ", %s", ui == 'N' ? "사용자 개입 없이" : "사용자 행동이 있으면");
     if ((v == CV_4 && (ac == 'H' || at == 'P')) || (v != CV_4 && ac == 'H'))
-        sappend(buf, len, ", 특정 조건에서");
+        text_append(buf, len, ", 특정 조건에서");
     if (v == CV_2 && ac == 'M')
-        sappend(buf, len, ", 일부 조건에서");
-    sappend(buf, len, " 공격 가능");
+        text_append(buf, len, ", 일부 조건에서");
+    text_append(buf, len, " 공격 가능");
 
-    sappend(buf, len, " | %s: ", v == CV_4 ? "취약 시스템 영향" : "영향");
+    text_append(buf, len, " | %s: ", v == CV_4 ? "취약 시스템 영향" : "영향");
     if (impact_high(v, ci) && impact_high(v, ii) && impact_high(v, ai))
-        sappend(buf, len, "기밀성·무결성·가용성 모두 %s", v == CV_2 ? "완전" : "높음");
+        text_append(buf, len, "기밀성·무결성·가용성 모두 %s", v == CV_2 ? "완전" : "높음");
     else
-        sappend(buf, len, "기밀성 %s, 무결성 %s, 가용성 %s",
+        text_append(buf, len, "기밀성 %s, 무결성 %s, 가용성 %s",
                 impact_text(v, ci), impact_text(v, ii), impact_text(v, ai));
-    sappend(buf, len, " (CVSS v%s)", c->cvss_version);
+    text_append(buf, len, " (CVSS v%s)", c->cvss_version);
 }
 
 static void print_cvss_breakdown(const cve_t *c, int indent)
@@ -508,7 +470,6 @@ static void print_cvss_breakdown(const cve_t *c, int indent)
     cvss_ver_t v = vec_version(c->cvss_version);
     const char *t;
     char buf[400];
-    char e;
 
     if (!c->vector[0] || v == CV_NONE) {
         line(indent, "공격 조건", "CVSS 미분석 (NVD 분석 대기 중)");
@@ -557,21 +518,6 @@ static void print_cvss_breakdown(const cve_t *c, int indent)
         line(indent, "피해 영향", buf);
     }
 
-    /* optional threat / temporal / supplemental metrics, only when present */
-    e = metric(c->vector, "E");
-    if (v == CV_4) {
-        if (e == 'A') line(indent, "익스플로잇 성숙도 (E)", "공격 발생 (Attacked) - 실제 공격 또는 공격 도구가 보고됨");
-        if (e == 'P') line(indent, "익스플로잇 성숙도 (E)", "PoC 공개 (POC) - 개념 증명 코드가 공개됨");
-        if (e == 'U') line(indent, "익스플로잇 성숙도 (E)", "보고 없음 (Unreported)");
-        e = metric(c->vector, "AU");
-        if (e == 'Y') line(indent, "자동화 가능성 (AU)", "예 - 공격 전 단계를 자동화할 수 있음");
-        if (e == 'N') line(indent, "자동화 가능성 (AU)", "아니오");
-    } else if (v == CV_3) {
-        if (e == 'U') line(indent, "익스플로잇 성숙도 (E)", "입증 안 됨 (Unproven) - 익스플로잇 코드 없음/이론적");
-        if (e == 'P') line(indent, "익스플로잇 성숙도 (E)", "PoC (Proof-of-Concept) 코드 존재");
-        if (e == 'F') line(indent, "익스플로잇 성숙도 (E)", "작동하는 익스플로잇 존재 (Functional)");
-        if (e == 'H') line(indent, "익스플로잇 성숙도 (E)", "높음 (High) - 자동화된 익스플로잇 존재 또는 불필요");
-    }
 }
 
 /* ---------- weakness & keyword sections ---------- */
@@ -586,9 +532,9 @@ static void print_weakness(const cve_t *c, int indent)
         const cwe_info_t *w = cwe_lookup(c->cwes[i]);
         buf[0] = '\0';
         if (w)
-            sappend(buf, sizeof buf, "%s %s", c->cwes[i], w->name);
+            text_append(buf, sizeof buf, "%s %s", c->cwes[i], w->name);
         else
-            sappend(buf, sizeof buf, "%s (이름은 cwe.mitre.org 에서 확인)", c->cwes[i]);
+            text_append(buf, sizeof buf, "%s (이름은 cwe.mitre.org 에서 확인)", c->cwes[i]);
         line(indent, i == 0 ? "원인 CWE (NVD)" : "", buf);
         if (w && w->concept) {
             snprintf(buf, sizeof buf, "└ %s", w->concept);
@@ -693,32 +639,89 @@ void analysis_cpe_name(const cpe_t *e, char *buf, size_t len)
         snprintf(buf, len, "%s %s", v, p);
 }
 
-/* ---------- full breakdown (show / -v) ---------- */
+/* ---------- attack analysis ---------- */
 
-void analysis_print(const cve_t *c, int indent, size_t max_products)
+void analysis_print_attack(const cve_t *c, int indent)
 {
-    char buf[600], name[260];
-    size_t i, shown = 0, vul = 0;
+    char buf[600];
 
     analysis_summary(c, buf, sizeof buf);
     printf("%*s▶ %s\n", indent, "", buf);
     print_cvss_breakdown(c, indent);
     print_weakness(c, indent);
+}
 
-    for (i = 0; i < c->ncpes; i++)
-        vul += c->cpes[i].vulnerable;
-    for (i = 0; i < c->ncpes && shown < max_products; i++) {
-        const cpe_t *e = &c->cpes[i];
-        if (!e->vulnerable)
-            continue;
-        analysis_cpe_name(e, name, sizeof name);
-        snprintf(buf, sizeof buf, "%s (%s)", name, e->range);
-        line(indent, shown == 0 ? "영향 제품 (NVD)" : "", buf);
-        shown++;
+/* ---------- exploitation ---------- */
+
+void analysis_print_exploit(const cve_t *c, const epss_t *ep, int indent)
+{
+    char buf[400];
+    size_t i;
+    int any_sub = 0;
+
+    /* EPSS (FIRST) */
+    if (!ep || ep->status == EPSS_FAILED) {
+        line(indent, "EPSS", "조회 실패 - 점수를 알 수 없음 (0점이라는 뜻이 아님)");
+    } else if (ep->status == EPSS_MISSING) {
+        line(indent, "EPSS", "FIRST EPSS 데이터에 없음 (최근 공개된 CVE 등)");
+    } else if (ep->status == EPSS_INVALID) {
+        line(indent, "EPSS", "FIRST 응답의 값이 올바르지 않아 표시하지 않음");
+    } else {
+        snprintf(buf, sizeof buf, "%.9g (= %.4f%%)  - 향후 30일 안에 실제 악용 활동이 관측될 확률 추정치",
+                 ep->epss, ep->epss * 100.0);
+        line(indent, "EPSS 점수", buf);
+        snprintf(buf, sizeof buf, "%.9g (= %.4f%%)  - EPSS 점수가 이 CVE와 같거나 낮은 CVE의 비율",
+                 ep->percentile, ep->percentile * 100.0);
+        line(indent, "EPSS 백분위", buf);
+        snprintf(buf, sizeof buf, "%s  (출처: FIRST EPSS, api.first.org)", ep->date[0] ? ep->date : "날짜 정보 없음");
+        line(indent, "EPSS 기준일", buf);
+        line(indent, "", "※ EPSS는 악용 가능성 예측이며 심각도(CVSS)와는 다른 지표");
     }
-    if (max_products && vul > shown) {
-        snprintf(buf, sizeof buf, "... 외 %zu개 (-info 로 전체 보기)", vul - shown);
-        line(indent, "", buf);
+
+    /* CISA KEV (NVD fields) */
+    if (c->kev_added[0]) {
+        line(indent, "CISA KEV", "등재됨 - 실제 공격에 악용된 것으로 CISA가 확인 (출처: NVD)");
+        if (c->kev_name)
+            line(indent, "  KEV 이름", c->kev_name);
+        line(indent, "  등재일", c->kev_added);
+        if (c->kev_due[0])
+            line(indent, "  조치 기한", c->kev_due);
+        if (c->kev_action)
+            line(indent, "  필요 조치", c->kev_action);
+    } else {
+        line(indent, "CISA KEV", "미등재 (출처: NVD) - 미등재가 '악용되지 않음'을 뜻하지는 않음");
+    }
+
+    /* CVSS exploitability sub-scores (v2 / v3.x only; v4 has none) */
+    for (i = 0; i < c->nmetrics; i++) {
+        const cvss_t *m = &c->metrics[i];
+        char label[40];
+        if (m->exploitability < 0)
+            continue;
+        snprintf(label, sizeof label, "CVSS v%s 악용성", m->version);
+        snprintf(buf, sizeof buf, "%.1f (최대 %s)  %s%s%s", m->exploitability,
+                 strcmp(m->version, "2.0") == 0 ? "10.0" : "3.9",
+                 m->type[0] ? m->type : "", m->source[0] ? ", " : "", m->source);
+        line(indent, label, buf);
+        any_sub = 1;
+    }
+    if (any_sub)
+        line(indent, "", "※ CVSS 악용성 하위 점수: 공격 조건(AV/AC/PR/UI 등)으로 계산한 값, 실제 악용 여부와 무관");
+
+    /* CVSS v4 threat / supplemental metrics */
+    if (strcmp(c->cvss_version, "4.0") == 0) {
+        char e = metric(c->vector, "E"), au = metric(c->vector, "AU");
+        if (e == 'A') line(indent, "v4 익스플로잇 성숙도", "Attacked - 실제 공격 또는 공격 도구가 보고됨");
+        if (e == 'P') line(indent, "v4 익스플로잇 성숙도", "POC - 개념 증명 코드가 공개됨");
+        if (e == 'U') line(indent, "v4 익스플로잇 성숙도", "Unreported - 공격/PoC 보고 없음");
+        if (au == 'Y') line(indent, "v4 자동화 가능성", "Yes - 공격 전 단계를 자동화할 수 있음");
+        if (au == 'N') line(indent, "v4 자동화 가능성", "No");
+    } else if (c->vector[0]) {
+        char e = metric(c->vector, "E");
+        if (e == 'U') line(indent, "v3 익스플로잇 성숙도", "Unproven - 익스플로잇 코드 없음 또는 이론적");
+        if (e == 'P') line(indent, "v3 익스플로잇 성숙도", "Proof-of-Concept 코드 존재");
+        if (e == 'F') line(indent, "v3 익스플로잇 성숙도", "Functional - 작동하는 익스플로잇 존재");
+        if (e == 'H') line(indent, "v3 익스플로잇 성숙도", "High - 자동화된 익스플로잇 존재 또는 불필요");
     }
 }
 
@@ -777,7 +780,7 @@ void analysis_print_platform(const cve_t *c, int indent)
         analysis_cpe_name(e, name, sizeof name);
         snprintf(entry, sizeof entry, "%s (%s)", name, e->range);
         if (e->target_sw[0]) {
-            sappend(entry, sizeof entry, " [대상 환경: %s]", e->target_sw);
+            text_append(entry, sizeof entry, " [대상 환경: %s]", e->target_sw);
         }
         if (!e->vulnerable) {
             char tmp[700];
@@ -828,7 +831,7 @@ void analysis_print_platform(const cve_t *c, int indent)
     if (mention.n) {
         buf[0] = '\0';
         for (i = 0; i < mention.n; i++)
-            sappend(buf, sizeof buf, "%s%s", i ? ", " : "", mention.items[i]);
+            text_append(buf, sizeof buf, "%s%s", i ? ", " : "", mention.items[i]);
         line(indent, "설명문에 언급된 OS", buf);
         line(indent, "", "※ 단어 언급일 뿐이며 영향 여부는 원문 확인");
     }
@@ -844,9 +847,9 @@ void analysis_print_platform(const cve_t *c, int indent)
         char oslist[400] = "";
 
         for (i = 0; i < os_names.n && i < 3; i++)
-            sappend(oslist, sizeof oslist, "%s%s", i ? ", " : "", os_names.items[i]);
+            text_append(oslist, sizeof oslist, "%s%s", i ? ", " : "", os_names.items[i]);
         if (os_names.n > 3)
-            sappend(oslist, sizeof oslist, " 등");
+            text_append(oslist, sizeof oslist, " 등");
 
         switch (av) {
         case 'N':
@@ -906,7 +909,7 @@ static const char *cve_tag_text(const char *t)
     return MAP(TG, t);
 }
 
-void analysis_print_info(const cve_t *c, int indent)
+void analysis_print_meta(const cve_t *c, int indent)
 {
     char buf[800];
     size_t i, k;
@@ -938,19 +941,6 @@ void analysis_print_info(const cve_t *c, int indent)
             line(indent, k == 0 ? "CVE 태그" : "", t ? t : tok);
         }
     }
-    if (c->kev_added[0]) {
-        line(indent, "CISA KEV", "등재됨 - 실제 공격에 악용된 것으로 CISA가 확인");
-        if (c->kev_name)
-            line(indent, "  KEV 이름", c->kev_name);
-        line(indent, "  등재일", c->kev_added);
-        if (c->kev_due[0])
-            line(indent, "  조치 기한(미 연방기관)", c->kev_due);
-        if (c->kev_action)
-            line(indent, "  필요 조치", c->kev_action);
-    } else {
-        line(indent, "CISA KEV", "미등재 (미등재가 '악용되지 않음'을 뜻하지는 않음)");
-    }
-
     printf("\n%*s[CVSS 점수 전체]  출처: NVD (Primary = NVD 평가, Secondary = CNA 등 제공)\n", indent, "");
     if (!c->nmetrics)
         line(indent, "CVSS", "없음");
@@ -960,19 +950,11 @@ void analysis_print_info(const cve_t *c, int indent)
         snprintf(label, sizeof label, "v%s %s", m->version, m->type[0] ? m->type : "");
         buf[0] = '\0';
         if (m->score >= 0)
-            sappend(buf, sizeof buf, "%.1f %s", m->score, m->severity);
+            text_append(buf, sizeof buf, "%.1f %s", m->score, m->severity);
         else
-            sappend(buf, sizeof buf, "점수 없음");
+            text_append(buf, sizeof buf, "점수 없음");
         if (m->source[0])
-            sappend(buf, sizeof buf, "  (%s)", m->source);
-        if (m->exploitability >= 0 || m->impact >= 0) {
-            char ex[16] = "-", im[16] = "-";
-            if (m->exploitability >= 0)
-                snprintf(ex, sizeof ex, "%.1f", m->exploitability);
-            if (m->impact >= 0)
-                snprintf(im, sizeof im, "%.1f", m->impact);
-            sappend(buf, sizeof buf, "  악용성 %s / 영향 %s", ex, im);
-        }
+            text_append(buf, sizeof buf, "  (%s)", m->source);
         line(indent, label, buf);
         if (m->vector[0]) {
             snprintf(buf, sizeof buf, "└ %s", m->vector);

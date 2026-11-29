@@ -1,9 +1,9 @@
 #define _POSIX_C_SOURCE 200809L
 #define _DEFAULT_SOURCE
 #include "nvd.h"
+#include "http.h"
+#include "text.h"
 
-#include <cjson/cJSON.h>
-#include <curl/curl.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,73 +13,8 @@
 #define NVD_DEFAULT_URL   "https://services.nvd.nist.gov/rest/json/cves/2.0"
 #define NVD_PAGE_SIZE     2000
 #define NVD_MAX_WINDOW    120               /* NVD limit: max days per date range */
-#define NVD_RETRIES       3
-#define MAX_RESPONSE      (256u << 20)      /* refuse bodies larger than 256 MiB */
 #define MAX_METRICS       16
-#define MAX_PRODUCTS      30
 #define MAX_CPES          300
-
-/* ---------- text safety ---------- */
-
-/* Length of a valid UTF-8 sequence at p (1..4), 0 if invalid, -1 if truncated at NUL. */
-static int utf8_len(const unsigned char *p)
-{
-    int n, i;
-    unsigned cp;
-
-    if (p[0] < 0x80)
-        return 1;
-    if (p[0] >= 0xC2 && p[0] <= 0xDF) { n = 2; cp = p[0] & 0x1F; }
-    else if (p[0] >= 0xE0 && p[0] <= 0xEF) { n = 3; cp = p[0] & 0x0F; }
-    else if (p[0] >= 0xF0 && p[0] <= 0xF4) { n = 4; cp = p[0] & 0x07; }
-    else return 0;
-    for (i = 1; i < n; i++) {
-        if (p[i] == 0)
-            return -1;
-        if ((p[i] & 0xC0) != 0x80)
-            return 0;
-        cp = (cp << 6) | (p[i] & 0x3F);
-    }
-    if ((n == 3 && cp < 0x800) || (n == 4 && (cp < 0x10000 || cp > 0x10FFFF)) ||
-        (cp >= 0xD800 && cp <= 0xDFFF))
-        return 0; /* overlong, out of range or surrogate */
-    return n;
-}
-
-void text_sanitize(char *s)
-{
-    unsigned char *r = (unsigned char *)s, *w = (unsigned char *)s;
-
-    if (!s)
-        return;
-    while (*r) {
-        int n = utf8_len(r);
-        if (n == 1) {
-            if (*r == '\t' || *r == '\n' || *r == '\r')
-                *w++ = ' ';
-            else if (*r >= 0x20 && *r != 0x7F)
-                *w++ = *r;          /* other C0 controls and DEL are dropped */
-            r++;
-        } else if (n > 1) {
-            /* drop C1 controls (U+0080..U+009F) and bidi overrides that can
-             * reorder text on screen (U+202A..U+202E, U+2066..U+2069) */
-            int drop = (n == 2 && r[0] == 0xC2 && r[1] < 0xA0) ||
-                       (n == 3 && r[0] == 0xE2 && r[1] == 0x80 && r[2] >= 0xAA && r[2] <= 0xAE) ||
-                       (n == 3 && r[0] == 0xE2 && r[1] == 0x81 && r[2] >= 0xA6 && r[2] <= 0xA9);
-            if (!drop) {
-                memmove(w, r, (size_t)n);
-                w += n;
-            }
-            r += n;
-        } else if (n < 0) {
-            break;                  /* sequence cut off by truncation: drop it */
-        } else {
-            *w++ = '?';             /* invalid byte */
-            r++;
-        }
-    }
-    *w = '\0';
-}
 
 static char *dup_clean(const char *s)
 {
@@ -98,131 +33,6 @@ static void copy_clean(char *dst, size_t len, const char *src)
     text_sanitize(dst);
 }
 
-/* ---------- HTTP ---------- */
-
-typedef struct {
-    char *data;
-    size_t len;
-} buf_t;
-
-static size_t write_cb(void *ptr, size_t size, size_t nmemb, void *ud)
-{
-    buf_t *b = ud;
-    size_t n = size * nmemb;
-    char *p;
-
-    if (n > MAX_RESPONSE || b->len > MAX_RESPONSE - n)
-        return 0; /* abort transfer */
-    p = realloc(b->data, b->len + n + 1);
-    if (!p)
-        return 0;
-    b->data = p;
-    memcpy(b->data + b->len, ptr, n);
-    b->len += n;
-    b->data[b->len] = '\0';
-    return n;
-}
-
-static void sleep_ms(long ms)
-{
-    struct timespec ts;
-    ts.tv_sec = ms / 1000;
-    ts.tv_nsec = (ms % 1000) * 1000000L;
-    while (nanosleep(&ts, &ts) != 0 && errno == EINTR)
-        ;
-}
-
-int nvd_global_init(void)
-{
-    return curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK ? 0 : -1;
-}
-
-void nvd_global_cleanup(void)
-{
-    curl_global_cleanup();
-}
-
-/* Perform one HTTP GET with retries. Returns parsed JSON or NULL. */
-static cJSON *http_get_json(CURL *curl, const char *url, const char *api_key, int quiet)
-{
-    struct curl_slist *hdrs = NULL;
-    char hdr[300];
-    int attempt;
-    cJSON *json = NULL;
-
-    hdrs = curl_slist_append(hdrs, "Accept: application/json");
-    if (api_key && *api_key) {
-        snprintf(hdr, sizeof hdr, "apiKey: %s", api_key);
-        hdrs = curl_slist_append(hdrs, hdr);
-    }
-
-    for (attempt = 0; attempt < NVD_RETRIES; attempt++) {
-        buf_t b = { NULL, 0 };
-        long code = 0;
-        CURLcode rc;
-
-        curl_easy_setopt(curl, CURLOPT_URL, url);
-        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, hdrs);
-        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_cb);
-        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &b);
-        curl_easy_setopt(curl, CURLOPT_USERAGENT, "cve-tool/1.1");
-        /* Never follow redirects: custom headers (our apiKey) would be sent to
-         * whatever host the redirect points at. */
-        curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
-#if LIBCURL_VERSION_NUM >= 0x075500
-        curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "https,http");
-#else
-        curl_easy_setopt(curl, CURLOPT_PROTOCOLS, (long)(CURLPROTO_HTTPS | CURLPROTO_HTTP));
-#endif
-        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
-        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
-        curl_easy_setopt(curl, CURLOPT_TIMEOUT, 120L);
-        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 20L);
-        curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
-
-        rc = curl_easy_perform(curl);
-        if (rc == CURLE_OK)
-            curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code);
-
-        if (rc == CURLE_OK && code == 200) {
-            json = cJSON_Parse(b.data ? b.data : "");
-            free(b.data);
-            if (!json)
-                fprintf(stderr, "오류: API 응답(JSON)을 해석할 수 없습니다.\n");
-            break;
-        }
-        free(b.data);
-
-        if (rc == CURLE_WRITE_ERROR) {
-            fprintf(stderr, "오류: 응답이 너무 커서 중단했습니다.\n");
-            break;
-        } else if (rc != CURLE_OK) {
-            fprintf(stderr, "오류: 네트워크 요청 실패 (%s)\n", curl_easy_strerror(rc));
-        } else if (code >= 300 && code < 400) {
-            fprintf(stderr, "오류: HTTP %ld 리다이렉트 응답 - 보안상 따라가지 않습니다.\n", code);
-            break;
-        } else if (code == 403 || code == 401) {
-            fprintf(stderr, "오류: HTTP %ld - API 키가 잘못되었거나 요청 한도를 초과했습니다.\n", code);
-            if (code == 401 || (api_key && *api_key && attempt == NVD_RETRIES - 1))
-                fprintf(stderr, "      'cve config set-key' 로 키를 다시 등록해 보세요.\n");
-        } else if (code == 404) {
-            fprintf(stderr, "오류: HTTP 404 - 잘못된 검색 조건이거나 API 키가 유효하지 않습니다.\n");
-            break; /* not retryable */
-        } else {
-            fprintf(stderr, "오류: HTTP %ld 응답\n", code);
-        }
-
-        if (attempt + 1 < NVD_RETRIES) {
-            int wait = (api_key && *api_key) ? 3 * (attempt + 1) : 10 * (attempt + 1);
-            if (!quiet)
-                fprintf(stderr, "  %d초 후 재시도합니다... (%d/%d)\n", wait, attempt + 2, NVD_RETRIES);
-            sleep_ms(wait * 1000L);
-        }
-    }
-    curl_slist_free_all(hdrs);
-    return json;
-}
-
 /* ---------- parsing ---------- */
 
 static void cve_free(cve_t *c)
@@ -237,9 +47,6 @@ static void cve_free(cve_t *c)
     for (i = 0; i < c->ncwes; i++)
         free(c->cwes[i]);
     free(c->cwes);
-    for (i = 0; i < c->nproducts; i++)
-        free(c->products[i]);
-    free(c->products);
     free(c->cpes);
     free(c->metrics);
     free(c->kev_name);
@@ -414,7 +221,7 @@ static void parse_products(const cJSON *configs, cve_t *c)
                 const char *se = jstr(m, "versionStartExcluding");
                 const char *ei = jstr(m, "versionEndIncluding");
                 const char *ee = jstr(m, "versionEndExcluding");
-                char vendor[64], product[96], ver[64], upd[48], tsw[48], range[256], line[512];
+                char vendor[64], product[96], ver[64], upd[48], tsw[48], range[256];
                 size_t k;
                 int dup = 0, is_vul = cJSON_IsTrue(vul);
                 char part;
@@ -469,11 +276,6 @@ static void parse_products(const cJSON *configs, cve_t *c)
                         copy_clean(e->target_sw, sizeof e->target_sw, tsw);
                     }
                 }
-
-                if (!is_vul || c->nproducts >= MAX_PRODUCTS)
-                    continue;
-                snprintf(line, sizeof line, "%s %s (%s)", vendor, product, range);
-                add_unique(&c->products, &c->nproducts, line);
             }
         }
     }
@@ -638,9 +440,13 @@ static int fetch_window(CURL *curl, const nvd_query_t *q, const char *start,
 
         if ((long)out->count >= budget)
             break;
+        if (g_interrupted)
+            return -1;
         if (!*first_req)
-            sleep_ms(delay_ms);
+            http_sleep_ms(delay_ms);
         *first_req = 0;
+        if (g_interrupted)
+            return -1;
 
         if (build_url(curl, url, sizeof url, q, start, end, index, NVD_PAGE_SIZE) != 0) {
             fprintf(stderr, "오류: 검색어가 너무 깁니다.\n");
@@ -648,7 +454,7 @@ static int fetch_window(CURL *curl, const nvd_query_t *q, const char *start,
         }
         if (!q->quiet && index > 0)
             fprintf(stderr, "  ... %ld 번째 결과부터 가져오는 중\n", index);
-        j = http_get_json(curl, url, q->api_key, q->quiet);
+        j = http_get_json(curl, url, q->api_key, "NVD", q->quiet);
         if (!j)
             return -1;
 

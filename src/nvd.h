@@ -53,8 +53,6 @@ typedef struct {
     size_t nrefs;
     char **cwes;            /* "CWE-787", "NVD-CWE-noinfo" ... */
     size_t ncwes;
-    char **products;        /* vulnerable products: "vendor product (version range)" */
-    size_t nproducts;
     cpe_t *cpes;            /* all CPE matches (vulnerable + platform) */
     size_t ncpes;
     size_t ncpes_total;     /* matches seen, including ones beyond the storage cap */
@@ -89,17 +87,9 @@ typedef struct {
     int quiet;              /* suppress progress output */
 } nvd_query_t;
 
-/* Call once at program start / end. */
-int nvd_global_init(void);
-void nvd_global_cleanup(void);
-
 /* Fetch CVEs from the NVD API 2.0. Returns 0 on success. */
 int nvd_fetch(const nvd_query_t *q, cve_list_t *out);
 
 void cve_list_free(cve_list_t *list);
-
-/* Make untrusted text safe for a terminal: drop control characters
- * (C0, DEL, C1) and replace invalid UTF-8 with '?'. In place. */
-void text_sanitize(char *s);
 
 #endif

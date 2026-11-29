@@ -1,6 +1,7 @@
 #ifndef CVE_ANALYSIS_H
 #define CVE_ANALYSIS_H
 
+#include "epss.h"
 #include "nvd.h"
 
 /* Short attack-vector label from CVSS AV: "원격", "인접", "로컬", "물리" or "-" */
@@ -17,22 +18,19 @@ const char *analysis_cwe_name(const char *cwe);
 /* One-line summary built only from the CVSS vector. */
 void analysis_summary(const cve_t *c, char *buf, size_t len);
 
-/* CVSS breakdown, CWE, description phrases, vulnerable products. */
-void analysis_print(const cve_t *c, int indent, size_t max_products);
+/* Attack analysis: CVSS-based summary and breakdown, CWE, description phrases. */
+void analysis_print_attack(const cve_t *c, int indent);
 
-/* -info: victim OS/software/hardware (NVD CPE) and attacker-side conditions (CVSS). */
+/* Exploitation: EPSS, CISA KEV, CVSS exploitability sub-scores, v3/v4 E and AU. */
+void analysis_print_exploit(const cve_t *c, const epss_t *ep, int indent);
+
+/* Victim OS/software/hardware (NVD CPE) and attacker-side conditions (CVSS). */
 void analysis_print_platform(const cve_t *c, int indent);
 
-/* -info: status, CISA KEV, all CVSS scores, tagged references, research links. */
-void analysis_print_info(const cve_t *c, int indent);
+/* Status, CNA, CVE tags, all CVSS scores, analyst notes, tagged references, links. */
+void analysis_print_meta(const cve_t *c, int indent);
 
 /* Human-readable product name for a CPE entry ("Microsoft Windows 10 22H2"). */
 void analysis_cpe_name(const cpe_t *e, char *buf, size_t len);
-
-/* Display width of UTF-8 text (Hangul = 2 columns). */
-int analysis_display_width(const char *s);
-
-/* Print s, padded with spaces to `cols` display columns. */
-void analysis_print_pad(const char *s, int cols);
 
 #endif
